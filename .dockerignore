@@ -1,0 +1,10 @@
+node_modules
+**/node_modules
+data
+apps/server/data
+**/dist
+.git
+.env
+*.log
+graphify-out
+tests
