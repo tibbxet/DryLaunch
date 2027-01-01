@@ -1,0 +1,33 @@
+{
+  "name": "drylaunch",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Open-source AI engineering platform: review, browser-test, security-test and simulate your product before launch.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "concurrently -n server,web -c cyan,magenta \"npm run dev -w @drylaunch/server\" \"npm run dev -w @drylaunch/web\"",
+    "dev:server": "npm run dev -w @drylaunch/server",
+    "dev:web": "npm run dev -w @drylaunch/web",
+    "build": "npm run build -w @drylaunch/web && npm run build -w @drylaunch/cli",
+    "start": "npm run start -w @drylaunch/server",
+    "typecheck": "npm run typecheck -w @drylaunch/shared && npm run typecheck -w @drylaunch/server && npm run typecheck -w @drylaunch/web && npm run typecheck -w @drylaunch/cli",
+    "test": "node --import tsx --test tests/*.test.ts",
+    "test:e2e": "node --import tsx tests/smoke.ts",
+    "graph:update": "graphify update . --no-cluster 2>/dev/null || true",
+    "cli": "node --import tsx apps/cli/src/index.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "concurrently": "^9.1.2",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2"
+  },
+  "engines": {
+    "node": ">=22.5"
+  }
+}
