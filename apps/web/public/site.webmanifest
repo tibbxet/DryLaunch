@@ -1,0 +1,29 @@
+{
+  "name": "DryLaunch",
+  "short_name": "DryLaunch",
+  "description": "Open-source, self-hostable AI engineering platform: Review, Ghost Users, Security and Community on one shared foundation.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#090A0D",
+  "theme_color": "#090A0D",
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
