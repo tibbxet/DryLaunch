@@ -1,5 +1,9 @@
 # DryLaunch
 
+<video src="DryLaunch_Launch_Film.mp4" autoplay loop muted playsinline controls width="100%"></video>
+
+[Watch the launch film (MP4, 39 MB)](DryLaunch_Launch_Film.mp4)
+
 **Open-source, self-hostable AI engineering platform that answers one question: is this product ready to launch?**
 
 DryLaunch puts four working engines on one shared project, job queue, AI gateway, findings ledger, evidence store and report system:
