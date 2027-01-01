@@ -15,12 +15,8 @@ async function main() {
   recoverJobs();
   const lan = preferredLanAddress();
   app.log.info(`DryLaunch listening on http://localhost:${config.port} (data: ${config.dataDir})`);
-  if (lan) {
-    app.log.info(`Dashboard: http://${lan}:${config.port}`);
-    app.log.info(`MCP endpoint: http://${lan}:${config.port}/mcp  (streamable HTTP; OAuth or Bearer token)`);
-  } else {
-    app.log.info(`MCP endpoint: http://localhost:${config.port}/mcp  (streamable HTTP; OAuth or Bearer token)`);
-  }
+  if (lan) app.log.info(`Dashboard: http://${lan}:${config.port}`);
+  app.log.info(`AI agents: run "drylaunch up" and read skill.md (http://localhost:${config.port}/skill.md)`);
 
   let closing = false;
   const shutdown = async (signal: string) => {

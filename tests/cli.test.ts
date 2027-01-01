@@ -43,7 +43,7 @@ function cli(args: string[], opts: { input?: string; env?: Record<string, string
   });
 }
 
-test('CLI: login, projects, review, community, findings and MCP stdio bridge', async () => {
+test('CLI: login, projects, review, community, findings, skill and up', async () => {
   // FIRST_RUN: create the owner through the API, then sign in via the CLI and mint a CLI token.
   const setup = await fetch(srv.base + '/api/auth/setup', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'cli@example.com', name: 'CLI Owner', password: 'TestPassw0rd!23' }) });
   assert.equal(setup.status, 200);
@@ -141,26 +141,35 @@ test('CLI: login, projects, review, community, findings and MCP stdio bridge', a
   assert.notEqual(r.code, 0);
   assert.match(r.stderr, /Chrome extension relay|relay_offline/i);
 
-  // MCP stdio ↔ HTTP bridge
-  const mcpInput = [
-    JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'cli-test', version: '1' } } }),
-    JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }),
-    JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list' }),
-    JSON.stringify({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'list_projects', arguments: {} } }),
-  ].join('\n') + '\n';
-  r = await cli(['mcp', 'serve'], { input: mcpInput });
+  // Agent interface: skill.md via the CLI and `up` detecting a running server
+  r = await cli(['skill', '--path']);
   assert.equal(r.code, 0, r.stderr);
-  const lines = r.stdout.trim().split('\n').map((l) => JSON.parse(l));
-  assert.equal(lines.length, 3, 'notification produces no response line');
-  assert.equal(lines[0].result.serverInfo.name, 'drylaunch');
-  assert.equal(lines[1].result.tools.length, 9);
-  const listed = JSON.parse(lines[2].result.content[0].text);
-  assert.ok(listed.projects.some((p: any) => p.id === projectId));
+  assert.equal(r.stdout.trim(), path.join(repoRoot, 'skill.md'));
+  r = await cli(['skill', '--json']);
+  assert.equal(r.code, 0, r.stderr);
+  const skill = JSON.parse(r.stdout);
+  assert.equal(skill.path, path.join(repoRoot, 'skill.md'));
+  assert.match(skill.content, /name: drylaunch/);
+  assert.match(skill.content, /drylaunch up/);
+  r = await cli(['skill']);
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /DryLaunch via the CLI/);
+
+  r = await cli(['up', '--server', srv.base, '--json']);
+  assert.equal(r.code, 0, r.stderr + r.stdout);
+  const up = JSON.parse(r.stdout);
+  assert.equal(up.running, true);
+  assert.equal(up.url, srv.base);
+
+  r = await cli(['mcp', 'serve']);
+  assert.notEqual(r.code, 0, 'MCP bridge command is removed');
+  assert.match(r.stderr, /Unknown command: mcp/);
 
   // help works without config
   r = await cli(['help']);
   assert.equal(r.code, 0, r.stderr);
   assert.match(r.stdout, /drylaunch/i);
+  assert.match(r.stdout, /drylaunch up/);
 });
 
 test('CLI: security scan stops at approval with exit code 2 and can be approved', async () => {

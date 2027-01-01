@@ -40,11 +40,11 @@ function TokensTab() {
 
   return (
     <>
-      <InfoBanner tone="info"><KeyRound size={15} /><div className="banner-text">API tokens authenticate the REST API (<code>Authorization: Bearer dl_…</code>), CLI and MCP server. For bearer-token MCP connections you can also create one directly from Integrations → MCP server. MCP clients that sign in through the browser appear here as <code>MCP via client name</code>; revoking one disconnects that client. Treat tokens like passwords. The token value is shown only once when created; only a hash and prefix are stored.</div></InfoBanner>
+      <InfoBanner tone="info"><KeyRound size={15} /><div className="banner-text">API tokens authenticate the REST API (<code>Authorization: Bearer dl_…</code>) and the <code>drylaunch</code> CLI, including AI agents that drive DryLaunch through the CLI. Create one here to use with <code>drylaunch login --token</code>, or let the CLI sign in for you. Treat tokens like passwords. The token value is shown only once when created; only a hash and prefix are stored.</div></InfoBanner>
       <Card title={`API tokens (${tokens.length})`} actions={<Button variant="primary" size="sm" onClick={() => { setFormError(null); setName(''); setOpen(true); }}><Plus size={14} /> Create token</Button>} pad={false}>
         {loading && tokens.length === 0 ? <div className="panel-pad"><Spinner label="Loading tokens…" /></div> : null}
         <ErrorBanner error={error} onRetry={reload} />
-        {!loading && tokens.length === 0 ? <EmptyState icon={<KeyRound size={24} />} title="No API tokens" text="Create a token to call the API from scripts, CI pipelines, the CLI or an MCP client." action={<Button variant="primary" onClick={() => { setFormError(null); setName(''); setOpen(true); }}><Plus size={14} /> Create token</Button>} /> : (
+        {!loading && tokens.length === 0 ? <EmptyState icon={<KeyRound size={24} />} title="No API tokens" text="Create a token to call the API from scripts, CI pipelines, the CLI or an AI agent." action={<Button variant="primary" onClick={() => { setFormError(null); setName(''); setOpen(true); }}><Plus size={14} /> Create token</Button>} /> : (
           <div className="table-wrap">
             <table className="table">
               <thead><tr><th>Name</th><th>Prefix</th><th>Created</th><th>Last used</th><th /></tr></thead>
@@ -63,7 +63,7 @@ function TokensTab() {
           </div>
         )}
       </Card>
-      <Modal open={open} onClose={() => setOpen(false)} title="Create API token" subtitle="Give it a name that says where it will be used, e.g. “GitHub Actions” or “Claude Desktop MCP”."
+      <Modal open={open} onClose={() => setOpen(false)} title="Create API token" subtitle="Give it a name that says where it will be used, e.g. “GitHub Actions” or “Claude Code agent”."
         footer={<><Button variant="ghost" onClick={() => setOpen(false)}>Cancel</Button><Button variant="primary" onClick={create} loading={busy}>Create token</Button></>}>
         <div className="form-grid">
           {formError ? <div className="banner banner-error span-2">{formError}</div> : null}

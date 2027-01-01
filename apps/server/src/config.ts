@@ -18,7 +18,6 @@ export const config = {
   host: process.env.HOST || '0.0.0.0',
   port: Number(process.env.PORT || 8787),
   secret: process.env.DRYLAUNCH_SECRET || 'drylaunch-development-secret-change-me',
-  publicUrl: process.env.DRYLAUNCH_PUBLIC_URL || 'http://localhost:8787',
   workerConcurrency: Number(process.env.DRYLAUNCH_CONCURRENCY || 3),
   maxCommunityMs: 30 * 60 * 1000,
 };

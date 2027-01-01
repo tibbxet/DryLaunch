@@ -167,7 +167,7 @@ export function ProjectsPage() {
             </Field>
           ) : null}
           {form.source === 'local' || form.source === 'both' ? (
-            <Field label="Local repository path" required={form.source === 'local'} className={form.source === 'both' ? '' : 'span-2'} hint="Used by local review, the CLI and MCP tools.">
+            <Field label="Local repository path" required={form.source === 'local'} className={form.source === 'both' ? '' : 'span-2'} hint="Used by local review and the drylaunch CLI.">
               <Input value={form.localRepoPath} onChange={e => set('localRepoPath', e.target.value)} placeholder="/home/me/code/acme" />
             </Field>
           ) : null}

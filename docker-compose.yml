@@ -9,8 +9,6 @@ services:
       DRYLAUNCH_DATA_DIR: /data
       # Replace before exposing the instance to anyone else (openssl rand -hex 32)
       DRYLAUNCH_SECRET: "${DRYLAUNCH_SECRET:-change-me-before-production}"
-      # Set to your public HTTPS URL (tunnel or reverse proxy) so OAuth and MCP links match it.
-      DRYLAUNCH_PUBLIC_URL: "${DRYLAUNCH_PUBLIC_URL:-}"
       DRYLAUNCH_CONCURRENCY: "3"
     volumes:
       - drylaunch-data:/data

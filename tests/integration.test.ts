@@ -1,9 +1,8 @@
 // End-to-end integration tests: boot the real Fastify app in-process against a temp data dir and
-// exercise every engine, the relay protocol (via the mock Chrome extension), MCP, reports and
+// exercise every engine, the relay protocol (via the mock Chrome extension), the agent skill file, reports and
 // error contracts over HTTP. Run with `npm test`.
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import crypto from 'node:crypto';
 import { startTestServer, createClient, waitFor, waitForJob, waitForRun, type TestServer, type TestClient } from './helpers.ts';
 import { createVulnerableTarget, createHardenedTarget, type TargetFixture } from './fixtures/targets.ts';
 // @ts-expect-error plain .mjs fixture from the original relay smoke tests
@@ -584,295 +583,24 @@ test('findings workflow, unified report, exports, audit and large multipart reje
   assert.ok([400, 413].includes(r.status), `oversized upload rejected with ${r.status}`);
 });
 
-test('MCP: JSON-RPC protocol, auth, nine tools and batch', async () => {
-  const raw = (body: unknown, opts: { bearer?: string; rawBody?: string } = {}) => fetch(srv.base + '/mcp', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', ...(opts.bearer ? { authorization: `Bearer ${opts.bearer}` } : {}) },
-    body: opts.rawBody ?? JSON.stringify(body),
-  }).then(async (res) => ({ status: res.status, text: await res.text(), data: await Promise.resolve(undefined) as any })).then(async (x) => ({ ...x, data: (() => { try { return JSON.parse(x.text); } catch { return x.text; } })() }));
-
-  const doc = await fetch(srv.base + '/mcp');
-  assert.equal(doc.status, 200);
-  assert.match(doc.headers.get('content-type') ?? '', /text\/markdown/);
-  const docText = await doc.text();
-  assert.ok(docText.includes('simulate_community') && docText.includes('ghost_request_test'));
-
-  let r = await raw({ jsonrpc: '2.0', id: 1, method: 'tools/list' });
-  assert.equal(r.status, 401);
-  assert.equal(r.data.error?.code, -32001);
-
-  const rpc = (method: string, params?: unknown, id: number | string = Math.floor(Math.random() * 1e6)) => raw({ jsonrpc: '2.0', id, method, ...(params !== undefined ? { params } : {}) }, { bearer: apiToken });
-  const tool = async (name: string, args: Record<string, unknown>) => {
-    const res = await raw({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }, { bearer: apiToken });
-    const result = res.data.result;
-    let parsed: any = null;
-    try { parsed = JSON.parse(result?.content?.[0]?.text ?? ''); } catch { /* not json */ }
-    return { isError: Boolean(result?.isError), parsed, result, text: result?.content?.[0]?.text ?? res.text, res };
-  };
-
-  r = await rpc('initialize', { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'integration', version: '1' } });
-  assert.equal(r.data.result.protocolVersion, '2025-03-26');
-  assert.equal(r.data.result.serverInfo.name, 'drylaunch');
-  assert.ok(r.data.result.capabilities.tools);
-
-  const notif = await fetch(srv.base + '/mcp', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${apiToken}` }, body: JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) });
-  assert.equal(notif.status, 202);
-  assert.equal(await notif.text(), '');
-
-  r = await rpc('ping');
-  assert.equal(r.data.result !== undefined, true);
-  r = await rpc('tools/list');
-  const tools = r.data.result.tools;
-  const expected = ['ghost_list_personas', 'ghost_request_test', 'ghost_get_test', 'ghost_list_tests', 'list_projects', 'list_findings', 'review_local_diff', 'simulate_community', 'get_report'];
-  assert.equal(tools.length, 9);
-  for (const n of expected) assert.ok(tools.some((t: any) => t.name === n && t.inputSchema?.type === 'object'), `tool ${n}`);
-  r = await rpc('resources/list');
-  assert.ok(Array.isArray(r.data.result.resources));
-  r = await rpc('prompts/list');
-  assert.ok(Array.isArray(r.data.result.prompts));
-  r = await rpc('totally/unknown');
-  assert.equal(r.data.error?.code, -32601);
-  r = await raw({ jsonrpc: '1.0', id: 5, method: 'ping' }, { bearer: apiToken });
-  assert.equal(r.data.error?.code, -32600);
-
-  const batch = await raw([{ jsonrpc: '2.0', id: 'a', method: 'ping' }, { jsonrpc: '2.0', method: 'notifications/initialized' }, { jsonrpc: '2.0', id: 'b', method: 'tools/list' }], { bearer: apiToken });
-  assert.ok(Array.isArray(batch.data) && batch.data.length === 2 && batch.data[0].id === 'a' && batch.data[1].result.tools.length === 9);
-  const onlyNotes = await raw([{ jsonrpc: '2.0', method: 'notifications/initialized' }], { bearer: apiToken });
-  assert.equal(onlyNotes.status, 202);
-
-  let t = await tool('list_projects', {});
-  assert.ok(!t.isError && t.parsed.projects.some((p: any) => p.id === projectId));
-  t = await tool('ghost_list_personas', {});
-  assert.ok(!t.isError && Array.isArray(t.parsed.personas) && t.parsed.personas.length >= 3);
-  t = await tool('ghost_list_tests', {});
-  assert.ok(!t.isError && Array.isArray(t.parsed.runs));
-  t = await tool('list_findings', { projectId });
-  assert.ok(!t.isError && Array.isArray(t.parsed.findings) && t.parsed.findings.length > 0);
-  t = await tool('review_local_diff', { projectId, diff: 'diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -1 +1,2 @@\n+const API_KEY = "sk-live-hardcoded-secret-1234567890";\n export const x = 1;\n' });
-  assert.ok(!t.isError, t.text.slice(0, 300));
-  assert.ok(t.parsed.runId || t.parsed.run?.id || t.parsed.jobId, 'review tool returns a queued run/job');
-  const reviewRunId = t.parsed.runId ?? t.parsed.run?.id;
-  t = await tool('get_report', { projectId });
-  assert.ok(!t.isError);
-  const reports = await get(`/api/reports?projectId=${projectId}`);
-  const anyReport = reports.data.reports[0];
-  t = await tool('get_report', { reportId: anyReport.id });
-  assert.ok(!t.isError && t.parsed.id === anyReport.id, t.text.slice(0, 200));
-  t = await tool('simulate_community', { projectId, mode: 'scenario', populationSize: 10, title: 'MCP scenario', scenarioBrief: 'Acme Notes launches offline-first shared notebooks for small teams on LinkedIn and Reddit with a free tier and $8 plan.', scenarioFacts: ['41 percent would only pay less than $15 per month per seat'], maxAiCalls: 0 });
-  assert.ok(!t.isError, t.text.slice(0, 400));
-  const simId = t.parsed.simulationId ?? t.parsed.simulation?.id ?? t.parsed.id;
-  assert.ok(simId, 'simulate_community returns a simulation id');
-  await waitFor(() => get(`/api/community/simulations/${simId}`), (x) => ['completed', 'failed', 'cancelled'].includes(x.data.simulation.status), { label: 'MCP simulation completion' });
-  t = await tool('get_report', { simulationId: simId });
-  assert.ok(!t.isError && String(JSON.stringify(t.parsed)).length > 100);
-  t = await tool('ghost_request_test', { projectId, objective: 'Check pricing page', startUrl: 'https://example.com/', browserMode: 'extension' });
-  // Either queued (relay online earlier in another test may be disconnected now → offline error is acceptable and honest)
-  if (t.isError) assert.match(t.text, /relay|Chrome extension|Playwright|offline/i, `ghost tool error is actionable: ${t.text.slice(0, 200)}`);
-  else assert.ok(t.parsed.runId || t.parsed.run?.id);
-  if (reviewRunId) {
-    const rr = await get(`/api/review/runs/${reviewRunId}`);
-    assert.equal(rr.status, 200);
-  }
-});
-
-test('MCP: connection info advertises a network URL and trailing slash routes work', async () => {
-  const noAuth = await client.get('/api/mcp/info', { cookie: false });
-  assert.equal(noAuth.status, 401);
-
-  const infoRes = await get('/api/mcp/info');
-  assert.equal(infoRes.status, 200);
-  const info = infoRes.data;
-  assert.equal(info.transport, 'streamable-http');
-  assert.equal(info.endpoint, '/mcp');
-  assert.equal(info.toolCount, 9);
-  assert.equal(info.tools.length, 9);
-  assert.ok(info.tools.some((t: any) => t.name === 'list_projects'));
-  assert.equal(info.auth.oauth, true);
-  assert.equal(info.auth.bearer, true);
-  assert.ok(info.mcpUrl.startsWith('http') && info.mcpUrl.endsWith('/mcp'));
-  assert.equal(info.localUrl, `http://localhost:${info.port}/mcp`);
-  if (info.lanAddress) {
-    assert.equal(info.mcpUrl, `http://${info.lanAddress}:${info.port}/mcp`);
-    assert.ok(!info.mcpUrl.includes('localhost'), 'network URL is not localhost');
-    assert.ok(info.mcpUrl.includes(info.lanAddress));
-  }
-
-  // Trailing slash behaves exactly like /mcp
-  const slashDocs = await fetch(srv.base + '/mcp/');
-  assert.equal(slashDocs.status, 200);
-  assert.match(slashDocs.headers.get('content-type') ?? '', /text\/markdown/);
-  assert.ok((await slashDocs.text()).includes('list_projects'));
-
-  const slashUnauth = await fetch(srv.base + '/mcp/', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"jsonrpc":"2.0","id":1,"method":"ping"}' });
-  assert.equal(slashUnauth.status, 401);
-  assert.match(slashUnauth.headers.get('www-authenticate') ?? '', /resource_metadata=".*\.well-known\/oauth-protected-resource\/mcp"/);
-
-  const slashList = await fetch(srv.base + '/mcp/', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + apiToken }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) });
-  assert.equal(slashList.status, 200);
-  assert.equal((await slashList.json() as any).result.tools.length, 9);
-
-  const slashDelete = await fetch(srv.base + '/mcp/', { method: 'DELETE' });
-  assert.equal(slashDelete.status, 405);
-  const slashPreflight = await fetch(srv.base + '/mcp/', { method: 'OPTIONS', headers: { origin: 'http://localhost:3000', 'access-control-request-method': 'POST' } });
-  assert.equal(slashPreflight.status, 204);
-  assert.equal(slashPreflight.headers.get('access-control-allow-origin'), '*');
-});
-
-test('MCP OAuth: works behind an HTTPS tunnel/reverse proxy with forwarded headers', async () => {
-  const headers = { 'x-forwarded-proto': 'https', 'x-forwarded-host': 'drylaunch.example.test' };
-  const prm = await fetch(srv.base + '/.well-known/oauth-protected-resource/mcp', { headers }).then(r => r.json() as Promise<any>);
-  assert.equal(prm.resource, 'https://drylaunch.example.test/mcp');
-  assert.deepEqual(prm.authorization_servers, ['https://drylaunch.example.test']);
-  const asMeta = await fetch(srv.base + '/.well-known/oauth-authorization-server', { headers }).then(r => r.json() as Promise<any>);
-  assert.equal(asMeta.issuer, 'https://drylaunch.example.test');
-  assert.equal(asMeta.authorization_endpoint, 'https://drylaunch.example.test/oauth/authorize');
-  assert.equal(asMeta.token_endpoint, 'https://drylaunch.example.test/oauth/token');
-  assert.equal(asMeta.registration_endpoint, 'https://drylaunch.example.test/oauth/register');
-  assert.equal(asMeta.authorization_response_iss_parameter_supported, true);
-  assert.ok(asMeta.token_endpoint_auth_methods_supported.includes('none'));
-
-  // Any https callback (such as ChatGPT's) registers successfully
-  const chatgptReg = await fetch(srv.base + '/oauth/register', {
-    method: 'POST', headers: { 'content-type': 'application/json', ...headers },
-    body: JSON.stringify({ client_name: 'ChatGPT', redirect_uris: ['https://chatgpt.com/connector_platform_oauth_redirect'], token_endpoint_auth_method: 'none' }),
-  });
-  assert.equal(chatgptReg.status, 201);
-  const reg = await chatgptReg.json() as any;
-  assert.ok(reg.client_id && !reg.client_secret);
-  assert.equal(reg.token_endpoint_auth_method, 'none');
-
-  // The info endpoint advertises the forwarded https URL as the MCP URL
-  const info = await client.get('/api/mcp/info', { headers });
-  assert.equal(info.status, 200);
-  assert.equal(info.data.mcpUrl, 'https://drylaunch.example.test/mcp');
-  assert.equal(info.data.secure, true);
-
-  // Path-specific metadata variants exist for both /mcp and /mcp/
-  for (const p of ['/.well-known/oauth-protected-resource/mcp/', '/.well-known/oauth-authorization-server/mcp/', '/.well-known/openid-configuration/mcp']) {
-    const res = await fetch(srv.base + p, { headers });
+test('CLI agent interface: public skill.md and removed MCP/OAuth routes', async () => {
+  for (const p of ['/skill.md', '/SKILL.md']) {
+    const res = await fetch(srv.base + p);
     assert.equal(res.status, 200, p);
+    assert.match(res.headers.get('content-type') ?? '', /text\/markdown/);
+    const text = await res.text();
+    assert.match(text, /^---\nname: drylaunch/);
+    assert.ok(text.includes('drylaunch up'), 'skill.md tells agents to start DryLaunch first');
+    assert.ok(text.includes('drylaunch login'), 'skill.md documents sign-in');
+  }
+
+  // The MCP endpoint, info route and OAuth routes are gone.
+  const mcpPost = await fetch(srv.base + '/mcp', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"jsonrpc":"2.0","id":1,"method":"ping"}' });
+  assert.equal(mcpPost.status, 404);
+  const mcpInfo = await get('/api/mcp/info');
+  assert.equal(mcpInfo.status, 404);
+  for (const p of ['/oauth/register', '/oauth/token', '/oauth/authorize', '/oauth/revoke', '/.well-known/oauth-protected-resource', '/.well-known/oauth-authorization-server']) {
+    const res = await fetch(srv.base + p, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+    assert.equal(res.status, 404, p);
   }
 });
-
-test('MCP OAuth: discovery, dynamic registration, browser consent, PKCE, refresh and revocation', async () => {
-  const formPost = (apiPath: string, form: Record<string, string>, cookie = '') => fetch(srv.base + apiPath, {
-    method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', ...(cookie ? { cookie } : {}) }, body: new URLSearchParams(form).toString(), redirect: 'manual',
-  });
-
-  // Discovery metadata and 401 challenge
-  const prm = await fetch(srv.base + '/.well-known/oauth-protected-resource/mcp').then(r => r.json() as Promise<any>);
-  assert.equal(prm.resource, srv.base + '/mcp');
-  assert.deepEqual(prm.authorization_servers, [srv.base]);
-  const asMeta = await fetch(srv.base + '/.well-known/oauth-authorization-server').then(r => r.json() as Promise<any>);
-  assert.equal(asMeta.authorization_endpoint, srv.base + '/oauth/authorize');
-  assert.equal(asMeta.token_endpoint, srv.base + '/oauth/token');
-  assert.equal(asMeta.registration_endpoint, srv.base + '/oauth/register');
-  assert.deepEqual(asMeta.code_challenge_methods_supported, ['S256']);
-  const unauth = await fetch(srv.base + '/mcp', { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: '{"jsonrpc":"2.0","id":1,"method":"ping"}' });
-  assert.equal(unauth.status, 401);
-  assert.match(unauth.headers.get('www-authenticate') ?? '', /resource_metadata=".*\.well-known\/oauth-protected-resource\/mcp"/);
-
-  // Dynamic client registration; unsafe redirect URIs are rejected
-  const badReg = await fetch(srv.base + '/oauth/register', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ client_name: 'Bad', redirect_uris: ['https://example.com/cb', 'javascript:alert(1)'] }) });
-  assert.equal(badReg.status, 400);
-  const redirectUri = 'http://127.0.0.1:55999/callback';
-  const regRes = await fetch(srv.base + '/oauth/register', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ client_name: 'Integration Agent', redirect_uris: [redirectUri], token_endpoint_auth_method: 'none' }) });
-  assert.equal(regRes.status, 201);
-  const reg = await regRes.json() as any;
-  assert.ok(reg.client_id && !reg.client_secret, 'public client registered without a secret');
-
-  const verifier = crypto.randomBytes(48).toString('base64url');
-  const challenge = crypto.createHash('sha256').update(verifier).digest('base64url');
-  const params: Record<string, string> = { response_type: 'code', client_id: reg.client_id, redirect_uri: redirectUri, state: 'st-123', code_challenge: challenge, code_challenge_method: 'S256', scope: 'mcp:tools', resource: srv.base + '/mcp' };
-  const qs = new URLSearchParams(params).toString();
-
-  // Unregistered redirect is refused without redirecting
-  const badRedirect = await fetch(srv.base + '/oauth/authorize?' + new URLSearchParams({ ...params, redirect_uri: 'http://127.0.0.1:55999/other' }).toString());
-  assert.equal(badRedirect.status, 400);
-
-  // Logged out: login form is shown
-  const loginPageRes = await fetch(srv.base + '/oauth/authorize?' + qs);
-  assert.equal(loginPageRes.status, 200);
-  const loginHtml = await loginPageRes.text();
-  assert.ok(loginHtml.includes('name="password"') && loginHtml.includes('Integration Agent'));
-
-  // Log in through the consent page form, then approve
-  const loginRes = await formPost('/oauth/authorize', { action: 'login', ...params, email: 'owner@example.com', password: 'supersecret1' });
-  assert.equal(loginRes.status, 303);
-  assert.match(loginRes.headers.get('location') ?? '', /^\/oauth\/authorize\?/);
-  const cookie = (loginRes.headers.get('set-cookie') ?? '').split(';')[0];
-  assert.ok(cookie.startsWith('dl_session='));
-  const consentHtml = await fetch(srv.base + '/oauth/authorize?' + qs, { headers: { cookie } }).then(r => r.text());
-  assert.ok(consentHtml.includes('value="approve"') && consentHtml.includes('owner@example.com'));
-
-  const approve = await formPost('/oauth/authorize', { action: 'approve', ...params }, cookie);
-  assert.equal(approve.status, 302);
-  const loc = new URL(approve.headers.get('location') ?? '');
-  assert.equal(loc.origin + loc.pathname, redirectUri);
-  assert.equal(loc.searchParams.get('state'), 'st-123');
-  assert.equal(loc.searchParams.get('iss'), srv.base, 'authorization response carries RFC 9207 iss');
-  const code = loc.searchParams.get('code') ?? '';
-  assert.ok(code);
-
-  // PKCE verifier is enforced; the code is single-use
-  const badToken = await formPost('/oauth/token', { grant_type: 'authorization_code', code, redirect_uri: redirectUri, client_id: reg.client_id, code_verifier: 'x'.repeat(50) });
-  assert.equal(badToken.status, 400);
-  assert.equal((await badToken.json() as any).error, 'invalid_grant');
-  const tokenRes = await formPost('/oauth/token', { grant_type: 'authorization_code', code, redirect_uri: redirectUri, client_id: reg.client_id, code_verifier: verifier });
-  assert.equal(tokenRes.status, 200);
-  const tokens = await tokenRes.json() as any;
-  assert.equal(tokens.token_type, 'Bearer');
-  assert.equal(tokens.expires_in, 3600);
-  assert.ok(tokens.access_token.startsWith('dl_oa_') && tokens.refresh_token.startsWith('rt_'));
-  const replay = await formPost('/oauth/token', { grant_type: 'authorization_code', code, redirect_uri: redirectUri, client_id: reg.client_id, code_verifier: verifier });
-  assert.equal(replay.status, 400);
-
-  // The issued access token authenticates MCP
-  const rpc = (token: string, method: string, id = 1) => fetch(srv.base + '/mcp', { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: 'Bearer ' + token }, body: JSON.stringify({ jsonrpc: '2.0', id, method }) });
-  let mcpRes = await rpc(tokens.access_token, 'tools/list');
-  assert.equal(mcpRes.status, 200);
-  assert.equal((await mcpRes.json() as any).result.tools.length, 9);
-
-  // The OAuth access token can actually call a tool through the trailing-slash route too
-  const callRes = await fetch(srv.base + '/mcp/', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: 'Bearer ' + tokens.access_token },
-    body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'list_projects', arguments: {} } }),
-  });
-  assert.equal(callRes.status, 200);
-  const callBody = await callRes.json() as any;
-  assert.equal(callBody.result?.isError, false);
-  assert.ok(JSON.parse(callBody.result.content[0].text).projects.length >= 1, 'OAuth token can call tools');
-
-  // Refresh rotates both tokens and invalidates the old ones
-  const refreshRes = await formPost('/oauth/token', { grant_type: 'refresh_token', refresh_token: tokens.refresh_token, client_id: reg.client_id });
-  assert.equal(refreshRes.status, 200);
-  const refreshed = await refreshRes.json() as any;
-  assert.notEqual(refreshed.access_token, tokens.access_token);
-  assert.notEqual(refreshed.refresh_token, tokens.refresh_token);
-  assert.equal((await rpc(tokens.access_token, 'ping')).status, 401);
-  assert.equal((await rpc(refreshed.access_token, 'ping')).status, 200);
-  const reuse = await formPost('/oauth/token', { grant_type: 'refresh_token', refresh_token: tokens.refresh_token, client_id: reg.client_id });
-  assert.equal(reuse.status, 400);
-
-  // The browser-approved connection is listed with API tokens and revoking it kills refresh too
-  const listed = await get('/api/auth/tokens');
-  const issued = listed.data.tokens.find((t: any) => t.name === 'MCP via Integration Agent');
-  assert.ok(issued, 'OAuth token is listed in Settings tokens');
-  const revoked = await client.del('/api/auth/tokens/' + issued.id);
-  assert.equal(revoked.status, 200);
-  assert.equal((await rpc(refreshed.access_token, 'ping')).status, 401);
-  const refreshAfterRevoke = await formPost('/oauth/token', { grant_type: 'refresh_token', refresh_token: refreshed.refresh_token, client_id: reg.client_id });
-  assert.equal(refreshAfterRevoke.status, 400);
-
-  // Streamable HTTP probes: GET SSE is 405, GET docs remains Markdown, CORS preflight works
-  const sse = await fetch(srv.base + '/mcp', { headers: { accept: 'text/event-stream' } });
-  assert.equal(sse.status, 405);
-  const docs = await fetch(srv.base + '/mcp');
-  assert.equal(docs.status, 200);
-  assert.match(docs.headers.get('content-type') ?? '', /text\/markdown/);
-  const preflight = await fetch(srv.base + '/mcp', { method: 'OPTIONS', headers: { origin: 'http://localhost:3000', 'access-control-request-method': 'POST' } });
-  assert.equal(preflight.status, 204);
-  assert.equal(preflight.headers.get('access-control-allow-origin'), '*');
-});
-

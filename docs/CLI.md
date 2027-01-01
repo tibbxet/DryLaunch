@@ -1,6 +1,6 @@
 # DryLaunch CLI
 
-The `drylaunch` CLI is a zero-runtime-dependency Node client for the DryLaunch REST API and MCP server. It is built with `tsc` to `apps/cli/dist/index.js`.
+The `drylaunch` CLI is a zero-runtime-dependency Node client for the DryLaunch REST API and the AI-agent interface for DryLaunch — it starts the server + website (`drylaunch up`) and serves `skill.md` to agents. It is built with `tsc` to `apps/cli/dist/index.js`.
 
 ## Installing / running
 
@@ -39,6 +39,21 @@ Global flags:
 `--url` always means the **target** URL for `ghost run` and `security scan`; use `--server` for the DryLaunch server (the `login` command accepts either).
 
 Exit codes: `0` success, `1` error or run did not complete successfully, `2` security scan paused at `awaiting_approval` (also in `--json` mode).
+
+## Running DryLaunch and AI agents
+
+```bash
+drylaunch up                                 # start server + website on port 8787 (foreground)
+drylaunch up --port 9000 --open              # custom port, open the website in your browser
+drylaunch open                               # open the running website in your browser
+drylaunch skill                              # print skill.md (the agent skill)
+drylaunch skill --path                       # print the skill.md path or URL
+drylaunch skill --json                       # { path, content }
+```
+
+`up` runs `npm start -w @drylaunch/server` from the DryLaunch checkout (building the web dashboard on first run if `apps/web/dist/index.html` is missing), waits for `/api/health`, prints clickable local and network URLs plus the `/skill.md` URL, and stays in the foreground until Ctrl+C. If DryLaunch is already running at the target URL it just reports the URL. `--json` prints `{ running, url, lanUrl }`.
+
+AI agents read `skill.md` — served publicly at `GET http://localhost:8787/skill.md` while DryLaunch runs — and work only through the CLI. There is no MCP endpoint.
 
 ## Projects
 
@@ -132,26 +147,4 @@ drylaunch findings --module review --severity high --status open --json
 drylaunch reports
 drylaunch reports unified --title "Launch readiness"
 drylaunch report <reportId> --format md|json|html
-```
-
-## MCP
-
-```bash
-drylaunch mcp tools                                # list the 9 MCP tools
-drylaunch mcp call list_projects '{}'               # call a tool, prints its text content
-drylaunch mcp serve                                 # stdio ↔ HTTP bridge: one JSON-RPC message per line
-```
-
-`mcp serve` forwards each stdin line to `POST /mcp` with your token and writes each response line to stdout. Notifications receive a 202 with an empty body and produce no stdout line. Example MCP client configuration:
-
-```json
-{
-  "mcpServers": {
-    "drylaunch": {
-      "command": "node",
-      "args": ["/absolute/path/to/DryLaunch/apps/cli/dist/index.js", "mcp", "serve"],
-      "env": { "DRYLAUNCH_CONFIG": "/home/you/.config/drylaunch/config.json" }
-    }
-  }
-}
 ```

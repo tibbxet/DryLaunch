@@ -2,7 +2,7 @@
   "name": "@drylaunch/cli",
   "version": "0.1.0",
   "private": true,
-  "description": "DryLaunch command-line client for Review, Ghost Users, Security, Community, reports and MCP.",
+  "description": "DryLaunch command-line client and AI-agent interface for Review, Ghost Users, Security, Community, reports and the local dashboard.",
   "license": "Apache-2.0",
   "type": "module",
   "bin": {

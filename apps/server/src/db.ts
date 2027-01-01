@@ -52,11 +52,6 @@ export function initDb(): void {
   CREATE INDEX IF NOT EXISTS idx_relationships_sim ON simulation_relationships(simulation_id, from_person_id);
   CREATE TABLE IF NOT EXISTS browser_relay_sessions (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, project_id TEXT, label TEXT NOT NULL DEFAULT '', pair_code_hash TEXT, pair_code_expires_at TEXT, token_hash TEXT, status TEXT NOT NULL DEFAULT 'awaiting', browser_json TEXT NOT NULL DEFAULT '{}', tab_info_json TEXT NOT NULL DEFAULT '{}', last_seen_at TEXT, connected_at TEXT, expires_at TEXT, created_at TEXT NOT NULL);
   CREATE INDEX IF NOT EXISTS idx_relay_user ON browser_relay_sessions(user_id, created_at);
-  CREATE TABLE IF NOT EXISTS oauth_clients (id TEXT PRIMARY KEY, name TEXT NOT NULL, redirect_uris_json TEXT NOT NULL DEFAULT '[]', token_endpoint_auth_method TEXT NOT NULL DEFAULT 'none', secret_hash TEXT, created_at TEXT NOT NULL);
-  CREATE TABLE IF NOT EXISTS oauth_codes (code_hash TEXT PRIMARY KEY, client_id TEXT NOT NULL, user_id TEXT NOT NULL, redirect_uri TEXT NOT NULL, scope TEXT NOT NULL DEFAULT 'mcp:tools', code_challenge TEXT NOT NULL, code_challenge_method TEXT NOT NULL DEFAULT 'S256', resource TEXT, expires_at TEXT NOT NULL, used_at TEXT, created_at TEXT NOT NULL);
-  CREATE TABLE IF NOT EXISTS oauth_grants (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, client_id TEXT NOT NULL, scope TEXT NOT NULL DEFAULT 'mcp:tools', created_at TEXT NOT NULL, revoked_at TEXT);
-  CREATE TABLE IF NOT EXISTS oauth_refresh_tokens (id TEXT PRIMARY KEY, token_hash TEXT UNIQUE NOT NULL, grant_id TEXT NOT NULL, client_id TEXT NOT NULL, user_id TEXT NOT NULL, scope TEXT NOT NULL DEFAULT 'mcp:tools', expires_at TEXT NOT NULL, revoked_at TEXT, created_at TEXT NOT NULL);
-  CREATE INDEX IF NOT EXISTS idx_oauth_refresh_grant ON oauth_refresh_tokens(grant_id);
   `);
   // Lightweight migrations for databases created by earlier builds.
   const ensureColumn = (table: string, column: string, ddl: string) => {
@@ -69,12 +64,7 @@ export function initDb(): void {
   ensureColumn('simulated_people', 'chat_json', "TEXT NOT NULL DEFAULT '[]'");
   ensureColumn('ghost_runs', 'browser_mode', "TEXT NOT NULL DEFAULT 'auto'");
   ensureColumn('ghost_runs', 'relay_session_id', 'TEXT');
-  // OAuth-issued MCP access tokens share the api_tokens table so they are listed and revocable in Settings.
   ensureColumn('api_tokens', 'expires_at', 'TEXT');
-  ensureColumn('api_tokens', 'oauth_client_id', 'TEXT');
-  ensureColumn('api_tokens', 'oauth_grant_id', 'TEXT');
-  ensureColumn('api_tokens', 'scope', 'TEXT');
-  try { raw.exec('CREATE INDEX IF NOT EXISTS idx_api_tokens_grant ON api_tokens(oauth_grant_id)'); } catch { /* ignore */ }
 }
 
 export function all<T = any>(sql: string, ...params: any[]): T[] {

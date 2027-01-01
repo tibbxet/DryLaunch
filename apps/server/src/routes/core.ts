@@ -155,12 +155,8 @@ export function registerCoreRoutes(app: FastifyInstance): void {
 
   app.delete('/api/auth/tokens/:id', async (request) => {
     const { id: tokenId } = request.params as { id: string };
-    const row = get<any>('SELECT id, oauth_grant_id FROM api_tokens WHERE id=? AND user_id=?', tokenId, request.user!.id);
+    const row = get<any>('SELECT id FROM api_tokens WHERE id=? AND user_id=?', tokenId, request.user!.id);
     if (!row) throw httpError('API token not found', 404, 'token_not_found');
-    if (row.oauth_grant_id) {
-      run('UPDATE oauth_grants SET revoked_at=? WHERE id=? AND revoked_at IS NULL', now(), row.oauth_grant_id);
-      run('UPDATE oauth_refresh_tokens SET revoked_at=? WHERE grant_id=? AND revoked_at IS NULL', now(), row.oauth_grant_id);
-    }
     run('DELETE FROM api_tokens WHERE id=?', tokenId);
     recordAudit(request, 'auth.token_deleted', 'api_token', tokenId);
     return { ok: true };

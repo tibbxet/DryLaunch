@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /**
- * DryLaunch CLI — a dependency-free client for the DryLaunch REST API and MCP server.
+ * DryLaunch CLI — a dependency-free client for the DryLaunch REST API and the agent interface
+ * (skill.md). Run `drylaunch up` to start the server and website.
  *
  * Config precedence: command flags > environment (DRYLAUNCH_URL, DRYLAUNCH_TOKEN) > ~/.config/drylaunch/config.json.
  * Run `drylaunch help` for usage.
@@ -8,10 +9,11 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import readline from 'node:readline';
+import { spawn, spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 
 const VERSION = '0.1.0';
-const BOOL_FLAGS = new Set(['json', 'wait', 'no-wait', 'risk-approved', 'help', 'version', 'yes', 'no-color']);
+const BOOL_FLAGS = new Set(['json', 'wait', 'no-wait', 'risk-approved', 'help', 'version', 'yes', 'no-color', 'open', 'path']);
 const REPEAT_FLAGS = new Set(['file', 'header']);
 const TERMINAL = new Set(['completed', 'failed', 'cancelled', 'timed_out', 'interrupted']);
 
@@ -669,63 +671,146 @@ async function cmdReport(a: Args): Promise<void> {
 }
 
 // ---------------------------------------------------------------------------
-// MCP
+// Running DryLaunch + agent skill
 // ---------------------------------------------------------------------------
-async function mcpRpc(body: unknown): Promise<{ status: number; text: string }> {
-  const res = await client.raw('POST', '/mcp', body, { accept: 'application/json' });
-  return { status: res.status, text: await res.text() };
+function repoRootDir(): string | null {
+  const here = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
+  for (const candidate of [process.env.DRYLAUNCH_HOME, here]) {
+    if (candidate && fs.existsSync(path.join(candidate, 'apps', 'server', 'src', 'index.ts'))) return candidate;
+  }
+  return null;
 }
 
-async function cmdMcp(a: Args): Promise<void> {
-  const sub = a.pos[1] ?? 'tools';
-  if (sub === 'tools') {
-    const { text } = await mcpRpc({ jsonrpc: '2.0', id: 1, method: 'tools/list' });
-    const r = JSON.parse(text);
-    const tools: any[] = r.result?.tools ?? [];
-    if (jsonMode()) return printJson(r);
-    table(tools.map(t => ({ name: t.name, desc: t.description ?? '', required: Object.keys(t.inputSchema?.properties ?? {}).join(', '), req: (t.inputSchema?.required ?? []).join(', ') })), [
-      { key: 'name', label: 'Tool' }, { key: 'desc', label: 'Description', max: 64 }, { key: 'req', label: 'Required', max: 24 },
-    ]);
+function lanAddress(): string | null {
+  const nets = os.networkInterfaces();
+  for (const entries of Object.values(nets)) {
+    for (const e of entries ?? []) {
+      if (e.family === 'IPv4' && !e.internal && !e.address.startsWith('169.254.')) return e.address;
+    }
+  }
+  return null;
+}
+
+async function serverHealthy(url: string): Promise<boolean> {
+  try {
+    const res = await fetch(`${url}/api/health`, { signal: AbortSignal.timeout(1500) });
+    return res.ok;
+  } catch { return false; }
+}
+
+function openBrowser(url: string): void {
+  const cmd = process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'cmd' : 'xdg-open';
+  const args = process.platform === 'win32' ? ['/c', 'start', '', url] : [url];
+  try {
+    const child = spawn(cmd, args, { stdio: 'ignore', detached: true });
+    child.on('error', () => {});
+    child.unref();
+  } catch { /* ignore: user still gets the clickable URL */ }
+}
+
+function localPort(a: Args): string {
+  return str(a, 'port') || process.env.PORT || '8787';
+}
+
+function localUrl(a: Args): string {
+  const explicit = str(a, 'server') || process.env.DRYLAUNCH_URL;
+  return (explicit || `http://localhost:${localPort(a)}`).replace(/\/+$/, '');
+}
+
+async function cmdUp(a: Args): Promise<void> {
+  const port = localPort(a);
+  const url = localUrl(a);
+  const open = bool(a, 'open');
+  if (await serverHealthy(url)) {
+    const lan = lanAddress();
+    const lanUrl = lan ? `http://${lan}:${port}` : null;
+    if (jsonMode()) return printJson({ running: true, url, lanUrl });
+    p(`DryLaunch is already running at ${C.bold(url)}`);
+    if (lanUrl && lanUrl !== url) p(`  Network: ${lanUrl}`);
+    if (open) openBrowser(url);
     return;
   }
-  if (sub === 'call') {
-    const name = a.pos[2]; const raw = a.pos[3] ?? '{}';
-    if (!name) throw new CliError('Usage: drylaunch mcp call <toolName> \'{"arg":"value"}\'');
-    let args: unknown; try { args = JSON.parse(raw); } catch { throw new CliError('Tool arguments must be valid JSON.'); }
-    const { text } = await mcpRpc({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } });
-    const r = JSON.parse(text);
-    if (jsonMode()) return printJson(r);
-    if (r.error) throw new CliError(`MCP error ${r.error.code}: ${r.error.message}`);
-    const content: any[] = r.result?.content ?? [];
-    for (const c of content) p(c.type === 'text' ? c.text : JSON.stringify(c));
-    if (r.result?.isError) process.exitCode = 1;
-    return;
+  const root = repoRootDir();
+  if (!root) throw new CliError('Cannot find the DryLaunch checkout. Run this from a clone, or set DRYLAUNCH_HOME to the repo root.');
+  const webIndex = path.join(root, 'apps', 'web', 'dist', 'index.html');
+  const npmCmd = process.platform === 'win32' ? 'npm.cmd' : 'npm';
+  const quiet = jsonMode();
+  if (!fs.existsSync(webIndex)) {
+    if (!quiet) p(C.dim('Building the web dashboard (first run)…'));
+    const built = spawnSync(npmCmd, ['run', 'build', '-w', '@drylaunch/web'], { cwd: root, stdio: quiet ? 'ignore' : 'inherit', env: process.env });
+    if (built.status !== 0) throw new CliError('Web dashboard build failed. Run "npm run build -w @drylaunch/web" and try again.');
   }
-  if (sub === 'serve') {
-    // stdio ↔ HTTP bridge: one JSON-RPC message (or batch) per line on stdin, forwarded to POST /mcp.
-    const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
-    let chain: Promise<void> = Promise.resolve();
-    rl.on('line', (line) => {
-      const trimmed = line.trim();
-      if (!trimmed) return;
-      chain = chain.then(async () => {
-        let parsed: unknown;
-        try { parsed = JSON.parse(trimmed); } catch { process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }) + '\n'); return; }
-        try {
-          const { text } = await mcpRpc(parsed);
-          if (text.trim()) process.stdout.write((text.trim().replace(/\r?\n/g, ' ')) + '\n');
-        } catch (e: any) {
-          process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: (parsed as any)?.id ?? null, error: { code: -32603, message: e?.message ?? 'Bridge error' } }) + '\n');
-        }
-      });
+  const child = spawn(npmCmd, ['start', '-w', '@drylaunch/server'], {
+    cwd: root,
+    stdio: quiet ? ['ignore', 'ignore', 'inherit'] : 'inherit',
+    env: { ...process.env, PORT: String(port) },
+  });
+  let exited = false; let exitCode: number | null = null;
+  child.on('exit', (code) => { exited = true; exitCode = code; });
+  let healthy = false;
+  const deadline = Date.now() + 45000;
+  while (Date.now() < deadline && !exited) {
+    if (await serverHealthy(url)) { healthy = true; break; }
+    await new Promise(resolve => setTimeout(resolve, 350));
+  }
+  if (exited) throw new CliError(`DryLaunch server exited before it became ready (code ${exitCode ?? 'unknown'}).`);
+  if (!healthy) {
+    try { child.kill('SIGTERM'); } catch { /* ignore */ }
+    throw new CliError(`DryLaunch did not become ready at ${url} within 45 seconds.`);
+  }
+  const lan = lanAddress();
+  const lanUrl = lan ? `http://${lan}:${port}` : null;
+  if (jsonMode()) {
+    p(JSON.stringify({ running: true, url, lanUrl }));
+  } else {
+    p('');
+    p(C.bold('DryLaunch is ready'));
+    p(`  Website: ${C.bold(url)}`);
+    if (lanUrl && lanUrl !== url) p(`  Network: ${lanUrl}`);
+    p(`  Skill:   ${url}/skill.md  (run ${C.bold('drylaunch skill')})`);
+    p(C.dim('Keep this running. Press Ctrl+C to stop.'));
+  }
+  if (open) openBrowser(url);
+  await new Promise<void>((resolve) => {
+    const stop = () => { try { child.kill('SIGINT'); } catch { /* ignore */ } };
+    process.once('SIGINT', stop);
+    process.once('SIGTERM', stop);
+    child.on('exit', () => {
+      process.removeListener('SIGINT', stop);
+      process.removeListener('SIGTERM', stop);
+      resolve();
     });
-    await new Promise<void>(resolve => rl.on('close', () => resolve()));
-    await chain;
-    return;
-  }
-  throw new CliError(`Unknown mcp subcommand: ${sub}. Try: tools, call, serve.`);
+  });
+  if (exitCode && exitCode !== 0 && exitCode !== 130) process.exitCode = exitCode;
 }
 
+async function cmdOpen(a: Args): Promise<void> {
+  const cfg = loadConfig();
+  const port = localPort(a);
+  const url = (str(a, 'server') || process.env.DRYLAUNCH_URL || cfg.url || `http://localhost:${port}`).replace(/\/+$/, '');
+  if (!(await serverHealthy(url))) throw new CliError(`DryLaunch is not running at ${url}. Start it with drylaunch up.`);
+  openBrowser(url);
+  if (jsonMode()) return printJson({ url });
+  p(`Opened ${url}`);
+}
+
+async function cmdSkill(a: Args): Promise<void> {
+  const root = repoRootDir();
+  const localPath = root ? path.join(root, 'skill.md') : '';
+  let filePath = localPath;
+  let content = localPath && fs.existsSync(localPath) ? fs.readFileSync(localPath, 'utf8') : '';
+  if (!content) {
+    const url = localUrl(a);
+    let res: Response;
+    try { res = await fetch(`${url}/skill.md`); } catch (e: any) { throw new CliError(`Cannot reach DryLaunch at ${url}: ${e?.cause?.code ?? e?.message ?? e}`); }
+    if (!res.ok) throw new CliError(`No skill.md found locally and ${url}/skill.md returned ${res.status}. Run from the DryLaunch repo or start the server with drylaunch up.`);
+    content = await res.text();
+    filePath = `${url}/skill.md`;
+  }
+  if (bool(a, 'path')) { p(filePath); return; }
+  if (jsonMode()) return printJson({ path: filePath, content });
+  process.stdout.write(content.endsWith('\n') ? content : content + '\n');
+}
 async function cmdStatus(): Promise<void> {
   const [health, status] = await Promise.all([client.json('/api/health'), client.json('/api/system/status')]);
   if (jsonMode()) return printJson({ health, status });
@@ -788,10 +873,10 @@ ${C.bold('INSIGHTS')}
   drylaunch reports [--project ID] [--module M] [--type T] | unified --project ID
   drylaunch report <reportId> [--format md|json|html]
 
-${C.bold('MCP')}
-  drylaunch mcp tools                       list MCP tools
-  drylaunch mcp call <tool> '<json args>'   call a tool
-  drylaunch mcp serve                       stdio ↔ HTTP bridge for MCP clients that spawn a local process
+${C.bold('RUNNING & AI AGENTS')}
+  drylaunch up [--port 8787] [--open]       start server + website; prints clickable local/network URLs
+  drylaunch open                            open the website in your browser (server must be running)
+  drylaunch skill [--path]                  print the agent skill file (skill.md) that teaches AI agents to use this CLI
 
 Exit codes: 0 success · 1 error or failed run · 2 security scan paused for human approval.`);
 }
@@ -804,6 +889,9 @@ async function main(): Promise<void> {
   client = new Client(ARGS);
   if (cmd === 'login') return cmdLogin(ARGS);
   if (cmd === 'projects' || cmd === 'project') return cmdProjects(ARGS);
+  if (cmd === 'up') return cmdUp(ARGS);
+  if (cmd === 'open') return cmdOpen(ARGS);
+  if (cmd === 'skill') return cmdSkill(ARGS);
   // Commands below need a token; fail fast with a clear message.
   if (!client.token) throw new CliError('Not signed in. Run `drylaunch login --email … --password …` or pass --token / set DRYLAUNCH_TOKEN.');
   switch (cmd) {
@@ -822,7 +910,6 @@ async function main(): Promise<void> {
     case 'findings': return cmdFindings(ARGS);
     case 'reports': return cmdReports(ARGS);
     case 'report': return cmdReport(ARGS);
-    case 'mcp': return cmdMcp(ARGS);
     default: throw new CliError(`Unknown command: ${cmd}. Run \`drylaunch help\` for usage.`);
   }
 }

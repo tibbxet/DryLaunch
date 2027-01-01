@@ -20,11 +20,11 @@ No AI provider is required. Every engine has an honest deterministic baseline an
 ### Done
 
 - **Platform foundation** — Fastify API with Node's built-in `node:sqlite` (no native database dependency), owner auth, sessions, hashed API tokens, persistent job queue with cancellation/timeouts/recovery, encrypted AI provider keys with per-task primary/fallback routing, findings ledger with retest, evidence store with redaction, audit log, and unified Markdown/JSON/HTML reports.
-- **Four engines** — Review, Ghost Users, Security and Community are implemented end to end and wired into the dashboard, CLI and MCP server.
+- **Four engines** — Review, Ghost Users, Security and Community are implemented end to end and wired into the dashboard and CLI.
 - **Dashboard** — React + Vite SPA covering every module, wizards, evidence viewers, persona explorer, timeline replay and report exports.
-- **CLI** — `drylaunch` with login, review, ask, ghost, security (risky scans pause at `awaiting_approval`, exit code 2), community, findings, reports and a stdio MCP bridge.
+- **CLI** — `drylaunch` with `up`/`open`/`skill`, login, review, ask, ghost, security (risky scans pause at `awaiting_approval`, exit code 2), community, findings and reports.
 - **Zero-download Chrome extension relay** — MV3 "DryLaunch Relay" extension drives your own Chrome over `chrome.debugger`; no Chromium download on the server.
-- **MCP server** — stateless streamable HTTP JSON-RPC endpoint with 9 tools, OAuth 2.1 (PKCE, dynamic client registration, consent, refresh tokens) and bearer-token auth. Works on your LAN and can be exposed to hosted clients through an HTTPS tunnel.
+- **AI-agent interface** — the `drylaunch` CLI plus a public `skill.md` (served at `/skill.md`) that teaches agents to start DryLaunch, authenticate and run all four engines safely. No MCP server or OAuth flow to expose.
 - **Packaging & CI** — Dockerfile, docker-compose, GitHub Actions CI workflow, Apache-2.0 license.
 - **Tests** — `npm run typecheck`, `npm test` (21 unit/integration/CLI tests, ~13 s) and `npm run test:e2e` (production smoke over a built server, UI and CLI) pass per the takeover report. See [docs/PROJECT_TAKEOVER_REPORT.md](docs/PROJECT_TAKEOVER_REPORT.md).
 
@@ -44,7 +44,6 @@ No AI provider is required. Every engine has an honest deterministic baseline an
 - Write the remaining docs: extension, deployment, security and contributing guides.
 - **Live end-to-end verification**: real Chrome extension run, live GitHub App install, live AI provider smoke tests, Docker build check.
 - **UI accessibility and real-browser testing**.
-- **Stable public MCP address** for hosted clients via a named Cloudflare tunnel or your own domain with HTTPS (free tunnel hostnames change on reconnect).
 
 ---
 
@@ -100,7 +99,7 @@ The container serves the API and built UI on port 8787 and stores SQLite, eviden
 - **Findings**: the shared ledger across all modules, with retest and status workflow.
 - **Reports**: module and unified reports, exportable as Markdown or JSON.
 - **AI Gateway**: add providers and route each of the 11 AI tasks to a primary and fallback model.
-- **Integrations**: connect GitHub and configure the MCP server.
+- **Integrations**: connect GitHub and set up AI agents with the CLI and `skill.md`.
 - **Settings**: API tokens, Browser Relay pairing, job queue, audit log and system status.
 
 ### The zero-download Chrome extension relay
@@ -118,215 +117,50 @@ Server-side Playwright remains available as an optional fallback (requires a Chr
 
 ---
 
-## MCP server
+## AI agents (CLI + skill.md)
 
-DryLaunch runs a stateless **streamable HTTP** MCP server on the same port as the dashboard. It speaks JSON-RPC 2.0 and returns plain JSON (no SSE stream). Both `/mcp` and `/mcp/` work.
+DryLaunch has no MCP server. The `drylaunch` CLI is the AI-agent interface, and the dashboard and REST API run on the same local server that the CLI starts.
 
-### Step 1: get the URL
-
-Open **Integrations → MCP server** in the dashboard and copy the URL shown in step 1:
-
-- On this machine or your local network, the panel shows `http://<LAN-IP>:8787/mcp` (for example `http://192.168.8.20:8787/mcp`). It uses the machine's real network IP, not `localhost`, so desktop apps, containers and other devices on the same network can reach it.
-- If you set `DRYLAUNCH_PUBLIC_URL`, that address is used instead.
-- Hosted clients such as ChatGPT, Claude web and other cloud services need a **public HTTPS** URL. See [Connecting ChatGPT and other hosted clients](#connecting-chatgpt-and-other-hosted-clients).
-
-The server also prints the dashboard and MCP network URLs in its startup log. Scripts can call the authenticated endpoint `GET /api/mcp/info`, which returns `mcpUrl`, `localUrl`, `port`, `lanAddress`, `secure` and the tool list.
-
-> The server must listen on an address other than loopback for other devices to reach it. `HOST=0.0.0.0` is the default.
-
-### Step 2: choose authentication
-
-Both options use the same URL. Pick whichever your client supports.
-
-**Option A: OAuth 2.1 (browser sign-in, nothing to paste)**
-
-Add the MCP URL in your client and continue. The client discovers DryLaunch, registers itself, and opens a DryLaunch sign-in and consent page in your browser. It receives its own access token automatically and sends it as `Authorization: Bearer ...`. Approved connections appear under **Settings → API tokens** as `MCP via client name`. Revoking one disconnects that client, including refresh tokens.
-
-**Option B: bearer token (header)**
-
-If your client only lets you set headers, create a token right on **Integrations → MCP server → Bearer token** (or under **Settings → API tokens**) and send:
-
-```
-Authorization: Bearer dl_...
-```
-
-The token value is shown once. Only a hash and prefix are stored. Treat it like a password. Session cookies also work for browser-based clients.
-
-### Step 3: test the connection
-
-On the MCP page click **Test tools/list**. It calls `tools/list` through the endpoint and reports the returned tools (or a clear 401/error message). From a terminal you can do the same:
+### 1. Start DryLaunch with the CLI
 
 ```bash
-# With a bearer token (use your network or public URL)
-curl -s http://<your-host>:8787/mcp \
-  -H "Authorization: Bearer $TOKEN" \
-  -H "content-type: application/json" \
-  -H "accept: application/json, text/event-stream" \
-  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+npm run build          # once: builds the dashboard and CLI
+npm run cli -- up --open
+# or, once the CLI is on your PATH (npm link -w @drylaunch/cli):
+drylaunch up --open
 ```
 
-A browser or plain `curl http://<host>:8787/mcp` returns the Markdown capability document.
+`drylaunch up` starts the API server and serves the built website on the same port, prints clickable local (`http://localhost:8787`) and network (`http://<LAN-IP>:8787`) URLs, and stays in the foreground until you press Ctrl+C. `--open` launches your browser; `--port` changes the port. If the website has not been built yet it builds it on first run. While it runs you can open the printed URL to watch runs, findings, evidence and reports; AI agents talk to DryLaunch only through the CLI.
 
-### Client configuration examples
+### 2. Point your agent at skill.md
 
-OAuth (for example Claude Code CLI):
+The repository root contains [`skill.md`](skill.md), a compact skill that teaches an agent how to start DryLaunch, sign in, pick a project and drive all four engines safely. It is served publicly from the running server:
+
+- `GET http://localhost:8787/skill.md` (also `/SKILL.md`)
+- `drylaunch skill` prints it (`--path` prints the file path or URL, `--json` returns JSON)
+
+Install it for Claude Code:
 
 ```bash
-claude mcp add --transport http drylaunch http://<your-host>:8787/mcp
+mkdir -p .claude/skills/drylaunch
+curl -fsSL http://localhost:8787/skill.md -o .claude/skills/drylaunch/SKILL.md
 ```
 
-Generic JSON config for clients that use `mcpServers`:
+Or tell any agent: “Read http://localhost:8787/skill.md (or run `drylaunch skill`) and use the DryLaunch CLI to test this project.”
 
-```json
-{
-  "mcpServers": {
-    "drylaunch": {
-      "type": "http",
-      "url": "http://<your-host>:8787/mcp"
-    }
-  }
-}
-```
-
-With a bearer token:
-
-```json
-{
-  "mcpServers": {
-    "drylaunch": {
-      "type": "http",
-      "url": "http://<your-host>:8787/mcp",
-      "headers": { "Authorization": "Bearer dl_YOUR_API_TOKEN" }
-    }
-  }
-}
-```
-
-MCP clients that only support stdio can use the built-in bridge, which forwards stdio to the HTTP endpoint:
+### 3. Sign the CLI in once
 
 ```bash
-drylaunch mcp serve
+drylaunch login --server http://localhost:8787 --email you@example.com --password '...'
+# or reuse a token from Settings → API tokens:
+drylaunch login --server http://localhost:8787 --token dl_...
 ```
 
-### Exposing the MCP server to the internet (SSH tunnel or Cloudflare Tunnel)
+Tokens are stored in `~/.config/drylaunch/config.json` (mode 600), treated like passwords and revocable under **Settings → API tokens**. There is no OAuth flow, no `/mcp` endpoint and no `.well-known` metadata to expose or tunnel.
 
-Hosted clients such as ChatGPT, Claude web and similar services connect from the internet, not from your browser. Pick either a Cloudflare Tunnel (`cloudflared`, not a Worker script) or an SSH reverse tunnel, then point the client at the resulting `https://` URL.
-
-ChatGPT, Claude web and similar hosted clients connect from the internet, not from your browser. They reject private addresses such as `http://192.168.x.x:8787/mcp` and any plain `http://` URL, and show a message like "Some app settings were rejected. Check the server URL or tunnel ID, icon, and authentication settings." That means the URL is not reachable over public HTTPS.
-
-1. **Start an HTTPS tunnel or reverse proxy to port 8787.** Keep it running for as long as the client needs access.
-
-   **Cloudflare Tunnel (cloudflared quick tunnel)** — download once, no sudo, no Cloudflare account needed:
-
-   ```bash
-   curl -L -o ~/.local/bin/cloudflared https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64
-   chmod +x ~/.local/bin/cloudflared
-   cloudflared tunnel --url http://localhost:8787
-   ```
-
-   **Or an SSH reverse tunnel** with localhost.run (create a key once, then connect):
-
-   ```bash
-   ssh-keygen -t ed25519 -f ~/.ssh/id_ed25519 -N ""
-   ssh -o ServerAliveInterval=30 -o ExitOnForwardFailure=yes -i ~/.ssh/id_ed25519 -R 80:localhost:8787 nokey@localhost.run
-   ```
-
-   Either tool prints an `https://...` URL. Copy that host.
-
-2. **Start DryLaunch with the HTTPS URL** so OAuth metadata, discovery, the consent page and generated links all use the public origin:
-
-   ```bash
-   cd /path/to/DryLaunch
-   DRYLAUNCH_PUBLIC_URL=https://<your-public-host> npm run dev
-   ```
-
-   If DryLaunch is already running, stop it first (`fuser -k 8787/tcp 5173/tcp` or Ctrl+C in its terminal) and start it again with the variable set. For a production build use the same variable with `npm start`. Set `DRYLAUNCH_SECURE_COOKIES=1` when serving over HTTPS.
-
-3. **Check the public URL from outside**, without logging in:
-
-   ```bash
-   curl -s https://<your-public-host>/.well-known/oauth-protected-resource/mcp
-   ```
-
-   You should see `"resource":"https://<your-public-host>/mcp"` and `"authorization_servers":["https://<your-public-host>"]`. If you get "This tunnel isn't connected", the tunnel dropped and must be reconnected. If you see `http://` or `localhost`, `DRYLAUNCH_PUBLIC_URL` is not set correctly.
-
-4. **In ChatGPT** open **Plugins → Add** and fill in:
-   - **Name**: DryLaunch
-   - **Connection**: Server URL `https://<your-public-host>/mcp`
-   - **Authentication**: OAuth (leave Advanced OAuth settings at defaults)
-
-   Click **Create as a plugin**. ChatGPT registers itself, opens the DryLaunch sign-in and consent page, and after you approve, the tools become available.
-
-5. **Client-side notes**
-   - The tunnel and DryLaunch must both stay running while the client uses the server.
-   - Free tunnels get a new hostname whenever they reconnect. Update `DRYLAUNCH_PUBLIC_URL`, restart DryLaunch, and update the Server URL in ChatGPT if the host changes. Use a named Cloudflare tunnel or your own domain for a stable address.
-   - If ChatGPT still rejects the app, confirm the public URL works from a mobile hotspot or another network, and check that `/.well-known/oauth-authorization-server` on that host reports the same HTTPS issuer.
-   - DryLaunch accepts dynamic client registration for any `https://` callback (including ChatGPT's), PKCE S256, the RFC 9207 `iss` parameter, forwarded `X-Forwarded-Proto` / `X-Forwarded-Host` headers, and discovery paths for both `/mcp` and `/mcp/`.
-   - Clients that cannot do OAuth on a hosted deployment can use a bearer token if they support custom headers inside the plugin request.
-
-### Tools
-
-| Tool | Required | Optional | What it does |
-| --- | --- | --- | --- |
-| `ghost_list_personas` | none | `projectId` | List preset and custom tester personas. |
-| `ghost_request_test` | `projectId`, `objective`, `startUrl` | `allowedDomains`, `personaId`, `mode`, `browserMode`, `relaySessionId`, `maxSteps`, `boundaries` | Queue a Ghost Users browser test. `browserMode` is `auto`, `extension` or `playwright`. Returns a run id to poll. |
-| `ghost_get_test` | `runId` | none | Get a run with status, summary, checkpoints, findings and evidence. |
-| `ghost_list_tests` | none | `projectId` | List Ghost Users runs, newest first. |
-| `list_projects` | none | none | List all projects. |
-| `list_findings` | none | `projectId`, `module`, `severity`, `status` | Query the shared findings ledger. |
-| `review_local_diff` | `projectId` plus `diff` or `files` | `command`, `question` | Queue a deterministic plus optional AI review. Returns a run id to poll. |
-| `simulate_community` | `projectId` plus `interviewId` or `mode: "scenario"` with `scenarioBrief` | `title`, `populationSize`, `seed`, `productName`, `useGhostUsers`, `ghostRunId`, `maxDurationMinutes` | Start a Community simulation (10 to 1,000 simulated people, 30-minute cap). |
-| `get_report` | one of `reportId`, `simulationId`, `projectId` | none | Fetch a report or list recent reports for a project. |
-
-Example tool call:
-
-```bash
-curl -s http://<your-host>:8787/mcp \
-  -H "Authorization: Bearer $TOKEN" \
-  -H "content-type: application/json" \
-  -H "accept: application/json, text/event-stream" \
-  -d '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"list_projects","arguments":{}}}'
-```
-
-Example asking a Ghost Users test:
-
-```json
-{
-  "jsonrpc": "2.0",
-  "id": 7,
-  "method": "tools/call",
-  "params": {
-    "name": "ghost_request_test",
-    "arguments": {
-      "projectId": "prj_...",
-      "objective": "Sign up for a free trial and confirm the welcome email screen",
-      "startUrl": "https://staging.example.com/",
-      "allowedDomains": ["staging.example.com"],
-      "browserMode": "extension"
-    }
-  }
-}
-```
-
-Then poll `ghost_get_test` with the returned `runId` until it reaches a terminal status.
-
-### Protocol and OAuth details
-
-- **Methods**: `initialize`, `notifications/*` (HTTP 202 with empty body), `ping`, `tools/list`, `tools/call`, `resources/list`, `prompts/list`, and JSON-RPC batches. Unknown methods return `-32601`, malformed JSON `-32700`, invalid requests `-32600`, invalid params `-32602`. Tool failures return a normal result with `isError: true` and a readable message.
-- **Auth**: OAuth 2.1 with PKCE (`S256` required), dynamic client registration, browser sign-in and consent, refresh tokens (30 days, rotating), or `Authorization: Bearer dl_...`. OAuth access tokens last 1 hour.
-- **Unauthenticated POST /mcp** returns HTTP 401 with `WWW-Authenticate: Bearer realm="drylaunch", resource_metadata="<base>/.well-known/oauth-protected-resource/mcp", scope="mcp:tools"` and a JSON-RPC error `-32001`.
-- **Discovery**:
-  - `GET /.well-known/oauth-protected-resource` and `/.well-known/oauth-protected-resource/mcp` (plus `/mcp/`) for protected resource metadata (RFC 9728).
-  - `GET /.well-known/oauth-authorization-server` (plus `/mcp`, `/mcp/`), `/.well-known/openid-configuration` and `/openid-configuration/mcp` for authorization server metadata (RFC 8414).
-  - `POST /oauth/register` (RFC 7591), `GET/POST /oauth/authorize`, `POST /oauth/token`, `POST /oauth/revoke`.
-- **GET /mcp**: public Markdown documentation for humans and agents. With `Accept: text/event-stream` or an `MCP-Protocol-Version` header it returns 405 because no SSE stream is offered. `DELETE /mcp` also returns 405 (sessions are stateless).
-- **CORS**: `/mcp`, `/oauth/*`, `/.well-known/*` and the browser relay paths send `Access-Control-Allow-Origin: *` for token-authenticated clients.
-- **Audit**: state-changing tool calls (starting tests, reviews, simulations) are recorded in the audit log under the authenticated user.
-
-Full command and protocol reference: [docs/MCP.md](docs/MCP.md) and [docs/API_CONTRACT.md](docs/API_CONTRACT.md).
+The dashboard shows the same setup and a live render of `skill.md` under **Integrations → AI agents (CLI)**.
 
 ---
-
 ## CLI
 
 Build once (`npm run build`). Use `npm run cli -- <args>` from the repo, `node apps/cli/dist/index.js <args>`, or put it on your PATH with `npm link -w @drylaunch/cli` (then just `drylaunch`):
@@ -343,7 +177,8 @@ drylaunch security scan --url https://staging.example.com --domains staging.exam
 drylaunch community simulate --mode scenario --population 250 --seed 42 --brief "Launch of Acme Notes on LinkedIn and Reddit"
 drylaunch findings --json
 drylaunch reports unified
-drylaunch mcp serve
+drylaunch up --open
+drylaunch skill
 ```
 
 Risky security scans pause at `awaiting_approval` and exit with code 2 (also with `--json`) until approved with `drylaunch security approve <id> --approver "Name"`. Full command reference: [docs/CLI.md](docs/CLI.md).
@@ -367,7 +202,6 @@ All settings are environment variables (see [.env.example](.env.example)):
 | `PORT` / `HOST` | `8787` / `0.0.0.0` | Listen address. Use `0.0.0.0` so other devices and tunnels can reach the server. |
 | `DRYLAUNCH_SECRET` | dev placeholder | Encrypts stored provider keys and signs sessions. Set this in production. Generate with `openssl rand -hex 32`. |
 | `DRYLAUNCH_DATA_DIR` | `<repo>/data` | SQLite DB, evidence, uploads and videos. |
-| `DRYLAUNCH_PUBLIC_URL` | auto (request host / LAN IP) | Optional fixed public URL for links, OAuth and MCP. Set it to your HTTPS tunnel or reverse proxy address for hosted clients. Loopback values are ignored for non-loopback requests. |
 | `DRYLAUNCH_SECURE_COOKIES` | `0` | Set to `1` when serving over HTTPS. |
 | `DRYLAUNCH_TRUST_PROXY` | `0` | Trust `X-Forwarded-*` for client IPs behind a reverse proxy. |
 | `DRYLAUNCH_CONCURRENCY` | `3` | Concurrent background jobs. |
@@ -386,28 +220,28 @@ npm run build          # web + CLI production builds
 npm run test:e2e       # production smoke: separate server process with built UI and built CLI binary
 ```
 
-The suite covers scope enforcement below the network layer, review analyzers, seeded population determinism at 1,000 people, controller limits, the 30-minute deadline fields, the extension relay protocol via a mock extension, security approvals/positives/redaction, community replay/compare/reports, findings/retest, unified reports, MCP JSON-RPC and OAuth (including forwarded HTTPS tunnel headers), error shapes, the CLI (including exit code 2 on approval pause) and the built artifacts.
+The suite covers scope enforcement below the network layer, review analyzers, seeded population determinism at 1,000 people, controller limits, the 30-minute deadline fields, the extension relay protocol via a mock extension, security approvals/positives/redaction, community replay/compare/reports, findings/retest, unified reports, public `/skill.md` serving and 404s for removed MCP/OAuth routes, error shapes, the CLI (including exit code 2 on approval pause) and the built artifacts.
 
 ---
 
 ## Repository layout
 
 ```
-apps/server      Fastify API, SQLite, job queue, AI gateway, engines, MCP, OAuth, relay hub
+apps/server      Fastify API, SQLite, job queue, AI gateway, engines, relay hub
 apps/web         React + Vite dashboard
 apps/cli         drylaunch CLI (no runtime dependencies, tsc build)
 apps/extension   MV3 "DryLaunch Relay" Chrome extension (zero-download browser backend)
 packages/shared  Shared contracts
-docs/            Architecture, API contract, CLI, MCP, roadmap, takeover report
+docs/            Architecture, API contract, CLI, roadmap, takeover report
 tests/           Unit, integration, CLI and production smoke tests
 ```
 
 More documentation:
 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) describes the server, engines, data model and job system.
-- [docs/API_CONTRACT.md](docs/API_CONTRACT.md) documents the REST, MCP and OAuth endpoints.
+- [docs/API_CONTRACT.md](docs/API_CONTRACT.md) documents the REST endpoints.
 - [docs/CLI.md](docs/CLI.md) is the full CLI reference.
-- [docs/MCP.md](docs/MCP.md) covers the MCP transport, OAuth and tools in detail.
+- [skill.md](skill.md) is the agent skill the CLI serves at `/skill.md`.
 - [docs/ROADMAP.md](docs/ROADMAP.md) lists planned work.
 
 ---
@@ -420,7 +254,6 @@ More documentation:
 - **GitHub**: connection, webhook verification, PR fetch and review posting are implemented and tested with mocks; a live GitHub App installation is not exercised by the tests.
 - **Community** is a model-driven simulation of synthetic personas. It is directional input, not a survey of real customers, and every report says so.
 - **Security** checks are bounded and conservative and are not a replacement for a full penetration test. Only test systems you are authorized to test.
-- **Tunnels**: free tunnel hostnames change when they reconnect. For a permanent MCP address for hosted clients, use a named tunnel or your own domain with HTTPS.
 
 ## License
 

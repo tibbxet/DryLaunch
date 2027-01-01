@@ -18,15 +18,9 @@ import { registerReviewRoutes } from './routes/review.ts';
 import { registerGhostRoutes } from './routes/ghost.ts';
 import { registerSecurityRoutes } from './routes/security.ts';
 import { registerCommunityRoutes } from './routes/community.ts';
-import { registerMcpRoutes } from './mcp.ts';
-import { registerOAuthRoutes } from './oauth.ts';
 
 const PUBLIC_EXACT = new Set([
   '/api/health', '/api/system/status', '/api/auth/setup', '/api/auth/login', '/api/auth/logout', '/api/auth/me', '/api/webhooks/github', '/api/browser/relay/pair',
-  // MCP OAuth: discovery, dynamic client registration, browser authorize/consent and token endpoints are public by design.
-  '/oauth/authorize', '/oauth/token', '/oauth/register', '/oauth/revoke',
-  '/.well-known/oauth-protected-resource', '/.well-known/oauth-protected-resource/mcp',
-  '/.well-known/oauth-authorization-server', '/.well-known/oauth-authorization-server/mcp', '/.well-known/openid-configuration',
 ]);
 
 function isPublicRequest(method: string, routeUrl: string): boolean {
@@ -34,12 +28,10 @@ function isPublicRequest(method: string, routeUrl: string): boolean {
   if (PUBLIC_EXACT.has(routeUrl)) return true;
   // Relay protocol endpoints authenticated by the per-session relay token, not a user session.
   if (/^\/api\/browser\/relay\/:id\/(poll|events|result|disconnect)$/.test(routeUrl)) return true;
-  // MCP GET is public documentation; POST enforces auth itself so unauthenticated callers receive a
-  // proper JSON-RPC error object instead of the REST error envelope.
-  if (routeUrl === '/mcp' || routeUrl === '/mcp/') return true;
-  // Static web app assets and the SPA shell (non-API GET/HEAD) must be loadable before sign-in.
-  // Every /api/* route except the explicit exemptions above still requires authentication.
-  if ((method === 'GET' || method === 'HEAD') && !routeUrl.startsWith('/api') && routeUrl !== '/mcp' && routeUrl !== '/mcp/') return true;
+  // Static web app assets, the SPA shell and the public agent skill file (and any other non-API
+  // path) must be reachable before sign-in. Every /api/* route except the explicit exemptions
+  // above still requires authentication.
+  if (!routeUrl.startsWith('/api')) return true;
   return false;
 }
 
@@ -61,32 +53,16 @@ export async function buildApp(opts: { logger?: boolean } = {}): Promise<Fastify
     try { done(null, JSON.parse(text)); } catch (e: any) { const err: any = Object.assign(new Error('Request body is not valid JSON'), { statusCode: 400, code: 'invalid_json' }); done(err, undefined); }
   });
 
-  // HTML login/consent forms for the MCP OAuth flow submit application/x-www-form-urlencoded.
-  app.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'string' }, (_req, body, done) => {
-    const text = typeof body === 'string' ? body : body.toString('utf8');
-    try { done(null, Object.fromEntries(new URLSearchParams(text))); }
-    catch { done(Object.assign(new Error('Invalid form body'), { statusCode: 400, code: 'invalid_form' }), undefined); }
-  });
-
   await app.register(cookie);
   await app.register(multipart, { limits: { fileSize: 25 * 1024 * 1024, files: 1, fields: 20, fieldSize: 3 * 1024 * 1024 } });
 
-  // CORS for the browser extension relay and for MCP / OAuth discovery. MCP and OAuth calls are
-  // authenticated with bearer tokens, never cookies, so a wildcard origin does not expose a session.
+  // CORS for the browser extension relay (token-authenticated, never cookies).
   app.addHook('onRequest', async (request, reply) => {
     const url = request.url.split('?')[0];
     if (url.startsWith('/api/browser/relay')) {
       reply.header('access-control-allow-origin', '*');
       reply.header('access-control-allow-methods', 'GET, POST, DELETE, OPTIONS');
       reply.header('access-control-allow-headers', 'content-type, x-relay-token, authorization');
-      reply.header('access-control-max-age', '600');
-      if (request.method === 'OPTIONS') { reply.code(204).send(); return reply; }
-    }
-    if (url === '/mcp' || url === '/mcp/' || url.startsWith('/oauth/') || url.startsWith('/.well-known/')) {
-      reply.header('access-control-allow-origin', '*');
-      reply.header('access-control-allow-methods', 'GET, POST, DELETE, OPTIONS');
-      reply.header('access-control-allow-headers', 'content-type, authorization, accept, mcp-protocol-version, mcp-session-id');
-      reply.header('access-control-expose-headers', 'www-authenticate, mcp-session-id');
       reply.header('access-control-max-age', '600');
       if (request.method === 'OPTIONS') { reply.code(204).send(); return reply; }
     }
@@ -135,16 +111,20 @@ export async function buildApp(opts: { logger?: boolean } = {}): Promise<Fastify
   registerGhostRoutes(app);
   registerSecurityRoutes(app);
   registerCommunityRoutes(app);
-  registerOAuthRoutes(app);
-  registerMcpRoutes(app);
+
+  // Public agent skill file: AI agents fetch or read skill.md to drive DryLaunch through the CLI.
+  const skillFile = path.join(config.root, 'skill.md');
+  for (const skillPath of ['/skill.md', '/SKILL.md']) {
+    app.get(skillPath, async (_request, reply) => {
+      if (!fs.existsSync(skillFile)) return reply.code(404).type('text/plain').send('skill.md not found');
+      reply.header('cache-control', 'no-cache');
+      return reply.type('text/markdown; charset=utf-8').send(fs.readFileSync(skillFile, 'utf8'));
+    });
+  }
 
   // Relay preflight for any relay path (Fastify requires a route for OPTIONS).
   app.options('/api/browser/relay/*', async (_request, reply) => reply.code(204).send());
   app.options('/api/*', async (_request, reply) => reply.code(204).send());
-  app.options('/mcp', async (_request, reply) => reply.code(204).send());
-  app.options('/mcp/', async (_request, reply) => reply.code(204).send());
-  app.options('/oauth/*', async (_request, reply) => reply.code(204).send());
-  app.options('/.well-known/*', async (_request, reply) => reply.code(204).send());
 
   // Static web app (built frontend) + SPA fallback
   const indexFile = path.join(config.webDist, 'index.html');
@@ -155,7 +135,7 @@ export async function buildApp(opts: { logger?: boolean } = {}): Promise<Fastify
 
   app.setNotFoundHandler((request, reply) => {
     const url = request.url.split('?')[0];
-    if (url.startsWith('/api/') || url === '/api' || url === '/mcp') {
+    if (url.startsWith('/api/') || url === '/api') {
       return reply.code(404).send({ error: { code: 'not_found', message: `Route not found: ${request.method} ${url}` } });
     }
     if (hasWeb && (request.method === 'GET' || request.method === 'HEAD')) {

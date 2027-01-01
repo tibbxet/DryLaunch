@@ -54,13 +54,11 @@ function userBySession(token: string): AuthUser | null {
 }
 
 function userByApiToken(token: string): AuthUser | null {
-  const row = get<any>(`SELECT u.id, u.email, u.name, u.role, t.id as token_id, t.expires_at, t.oauth_grant_id, g.revoked_at
+  const row = get<any>(`SELECT u.id, u.email, u.name, u.role, t.id as token_id, t.expires_at
     FROM api_tokens t JOIN users u ON u.id=t.user_id
-    LEFT JOIN oauth_grants g ON g.id=t.oauth_grant_id
     WHERE t.token_hash=?`, sha256(token));
   if (!row) return null;
   if (row.expires_at && row.expires_at <= now()) return null;
-  if (row.oauth_grant_id && row.revoked_at) return null;
   run('UPDATE api_tokens SET last_used_at=? WHERE id=?', now(), row.token_id);
   return { id: row.id, email: row.email, name: row.name, role: row.role };
 }

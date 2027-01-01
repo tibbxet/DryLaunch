@@ -93,5 +93,3 @@ export const SEVERITY_META: Record<Severity, { label: string; color: string }> =
   critical: { label: 'Critical', color: '#b42318' }, high: { label: 'High', color: '#d9480f' },
   medium: { label: 'Medium', color: '#b7791f' }, low: { label: 'Low', color: '#2b6cb0' }, info: { label: 'Info', color: '#667085' },
 };
-
-export const API_MCP_TOOLS = ['ghost_list_personas', 'ghost_request_test', 'ghost_get_test', 'ghost_list_tests'] as const;

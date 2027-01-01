@@ -72,9 +72,6 @@ All mutating JSON endpoints validate input with Zod. Errors use `{ "error": { "c
   - `GET .../:id/report` (markdown + content JSON), `GET .../:id/report/export?format=md|json|content&download=1`.
   - Limits: population 10–1,000; controllers `min(5, max(1, ceil(population/200)))`; hard simulation deadline 30 minutes including report; deterministic engine seeded from `seed`, selective AI enrichment only when a `community_controller` route is configured.
 
-## MCP
-- `POST /mcp` and `POST /mcp/` — JSON-RPC 2.0 (session cookie, OAuth access token or bearer token). Supports `initialize`, `notifications/*` (202 empty), `ping`, `tools/list`, `tools/call`, `resources/list`, `prompts/list`, and JSON-RPC batches. Unauthenticated POST returns a JSON-RPC error `-32001` (HTTP 401) with a `WWW-Authenticate` header. Unknown methods `-32601`; invalid requests `-32600`.
-- Tools (9): `ghost_list_personas`, `ghost_request_test`, `ghost_get_test`, `ghost_list_tests`, `list_projects`, `list_findings`, `review_local_diff`, `simulate_community`, `get_report`.
-- `GET /mcp` and `GET /mcp/` — public Markdown capability document.
-- `GET /api/mcp/info` — authenticated. Returns `mcpUrl` (uses `DRYLAUNCH_PUBLIC_URL`, the request host, or the detected LAN IP), `localUrl`, `port`, `lanAddress`, `lanOrigin`, `override`, `secure`, `boundHost`, `boundLoopback`, `toolCount` and `tools`. OAuth discovery honours `X-Forwarded-Proto: https` and `X-Forwarded-Host` from tunnels/reverse proxies.
-- OAuth metadata: `/.well-known/oauth-protected-resource` (and `/mcp`, `/mcp/`), `/.well-known/oauth-authorization-server` (and `/mcp`, `/mcp/`), `/.well-known/openid-configuration` (and `/mcp`). AS metadata advertises `authorization_response_iss_parameter_supported: true`; authorization responses include `iss`. Dynamic registration accepts any `https://` redirect URI plus loopback http and native schemes.
+## Public endpoints (outside /api)
+- `GET /skill.md` and `GET /SKILL.md` — public agent skill file (`skill.md` at the repository root), `text/markdown`. Returns 404 `skill.md not found` when the file is missing. No authentication.
+- Removed MCP/OAuth endpoints: `/mcp` (POST), `/api/mcp/info`, `/oauth/*` and `/.well-known/*` are no longer served. `/api/*` unknowns return JSON 404; non-API GET/HEAD paths fall back to the web SPA shell when the dashboard is built, otherwise plain 404.

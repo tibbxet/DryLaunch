@@ -11,7 +11,7 @@ Server bootstrap, SQLite migrations, auth, projects, settings, AI providers + ta
 
 ## Phase 4 — Engines
 1. Review: static analyzers, AI chunk review, GitHub API/webhook, commands, CLI, Action.
-2. Ghost Users: persona bank, Playwright runs, evidence capture, AI and heuristic testers, MCP endpoint.
+2. Ghost Users: persona bank, Playwright runs, evidence capture, AI and heuristic testers, CLI + skill.md agent interface.
 3. Security: scope client, recon, safe active checks, validation, approvals, positive findings, reports.
 4. Community: interview, research library, seeded population, <=5 controllers, social engine, launch stages, 30-minute deadline, replay, chat, reports, compare.
 
@@ -22,7 +22,7 @@ Design system and all ten navigation destinations, project workspace, wizards, e
 Unit tests for scope, controllers, population and deadline; integration smoke tests over HTTP; browser test; engine baseline runs; build verification; Docker check.
 
 ## Phase 7 — Docs and release
-README, API/MCP/CLI/deployment/security/contributing docs, examples, license, CI, issue templates.
+README, API/CLI/deployment/security/contributing docs, examples, license, CI, issue templates.
 
 ## Key risks
 - No AI key in default environment: every engine must provide honest non-AI baseline analysis and clearly label its mode; AI paths are optional and tested with mocks.
