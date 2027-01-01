@@ -1,15 +1,17 @@
 /* DryLaunch Relay popup: pair with a DryLaunch server and show live relay status. */
 const $ = (id) => document.getElementById(id);
 const els = {
-  statusPill: $('statusPill'), pairSection: $('pairSection'), connectedSection: $('connectedSection'),
-  serverUrl: $('serverUrl'), pairCode: $('pairCode'), label: $('label'), pairBtn: $('pairBtn'),
-  connTitle: $('connTitle'), connSub: $('connSub'), liveDot: $('liveDot'), mServer: $('mServer'), mSession: $('mSession'),
-  mTab: $('mTab'), mSeen: $('mSeen'), mProtocol: $('mProtocol'), openBtn: $('openBtn'), reconnectBtn: $('reconnectBtn'),
-  disconnectBtn: $('disconnectBtn'), errorBox: $('errorBox'),
+  statusPill: $('statusPill'), statusText: $('statusText'),
+  pairSection: $('pairSection'), connectedSection: $('connectedSection'),
+  serverUrl: $('serverUrl'), pairCode: $('pairCode'), label: $('label'),
+  pairBtn: $('pairBtn'), pairBtnText: $('pairBtnText'),
+  connTitle: $('connTitle'), connSub: $('connSub'), liveDot: $('liveDot'),
+  mServer: $('mServer'), mSession: $('mSession'), mTab: $('mTab'), mSeen: $('mSeen'), mProtocol: $('mProtocol'),
+  openBtn: $('openBtn'), reconnectBtn: $('reconnectBtn'), disconnectBtn: $('disconnectBtn'),
+  errorBox: $('errorBox'), errorText: $('errorText'),
 };
 
 let lastStatus = null;
-let pollTimer = null;
 let busy = false;
 
 function send(msg) {
@@ -22,8 +24,12 @@ function send(msg) {
 }
 
 function showError(msg) {
-  if (!msg) { els.errorBox.classList.add('hidden'); els.errorBox.textContent = ''; return; }
-  els.errorBox.textContent = msg;
+  if (!msg) {
+    els.errorBox.classList.add('hidden');
+    els.errorText.textContent = '';
+    return;
+  }
+  els.errorText.textContent = msg;
   els.errorBox.classList.remove('hidden');
 }
 
@@ -36,6 +42,11 @@ function timeAgo(ts) {
   return `${m}m ago`;
 }
 
+function setPill(tone, text) {
+  els.statusPill.className = 'badge badge-' + tone;
+  els.statusText.textContent = text;
+}
+
 function render(status) {
   lastStatus = status;
   const paired = Boolean(status.paired);
@@ -44,12 +55,11 @@ function render(status) {
   els.connectedSection.classList.toggle('hidden', !paired);
 
   if (!paired) {
-    els.statusPill.textContent = status.status === 'pairing' ? 'Pairing…' : 'Not paired';
-    els.statusPill.className = 'pill ' + (status.status === 'pairing' ? 'pill-warn' : 'pill-idle');
+    const pairing = status.status === 'pairing';
+    setPill(pairing ? 'warn' : 'muted', pairing ? 'Pairing…' : 'Not paired');
     if (status.serverUrl && !els.serverUrl.value) els.serverUrl.value = status.serverUrl;
   } else {
-    els.statusPill.textContent = connected ? 'Connected' : 'Offline';
-    els.statusPill.className = 'pill ' + (connected ? 'pill-ok' : 'pill-err');
+    setPill(connected ? 'ok' : 'bad', connected ? 'Connected' : 'Offline');
     els.connTitle.textContent = status.label ? `Connected · ${status.label}` : 'Connected';
     const tab = status.tabInfo;
     els.connSub.textContent = connected
@@ -57,6 +67,7 @@ function render(status) {
       : 'The relay is not running. Click Reconnect.';
     els.liveDot.className = 'dot ' + (connected ? 'on' : 'off');
     els.mServer.textContent = status.serverUrl || '—';
+    els.mServer.title = status.serverUrl || '';
     els.mSession.textContent = status.sessionId ? status.sessionId.slice(0, 12) + '…' : '—';
     els.mTab.textContent = tab ? `${tab.title || 'Untitled'}${tab.url ? ' — ' + tab.url : ''}` : 'Not open';
     els.mTab.title = tab ? `${tab.title || ''} ${tab.url || ''}`.trim() : '';
@@ -81,7 +92,7 @@ async function connect() {
   if (!code) { showError('Enter the pairing code from DryLaunch Settings → Browser Relay.'); return; }
   busy = true;
   els.pairBtn.disabled = true;
-  els.pairBtn.textContent = 'Connecting…';
+  els.pairBtnText.textContent = 'Connecting…';
   showError('');
   try {
     const res = await send({ type: 'pair', serverUrl, code, label: els.label.value.trim() });
@@ -91,7 +102,7 @@ async function connect() {
   } finally {
     busy = false;
     els.pairBtn.disabled = false;
-    els.pairBtn.textContent = 'Connect';
+    els.pairBtnText.textContent = 'Connect';
   }
 }
 
