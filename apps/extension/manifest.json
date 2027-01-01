@@ -1,0 +1,27 @@
+{
+  "manifest_version": 3,
+  "name": "DryLaunch Relay",
+  "short_name": "DryLaunch Relay",
+  "version": "0.1.0",
+  "description": "Browser backend for DryLaunch Ghost Users. Drives a real Chrome tab over chrome.debugger so DryLaunch can click, fill, scroll, screenshot and capture console/network signals without downloading a separate browser.",
+  "permissions": ["debugger", "tabs", "storage", "alarms"],
+  "host_permissions": ["<all_urls>"],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "DryLaunch Relay",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  }
+}
