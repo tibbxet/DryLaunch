@@ -236,8 +236,8 @@ async function cmdProjects(a: Args): Promise<void> {
   }
   if (sub === 'create' || sub === 'new') {
     const name = a.pos[2] ?? str(a, 'name');
-    if (!name) throw new CliError('Usage: drylaunch projects create <name> [--description "…"]');
-    const res = await client.json('POST', '/api/projects', { name, description: str(a, 'description') || undefined });
+    if (!name) throw new CliError('Usage: drylaunch projects create <name> [--description "…"] [--url https://…]');
+    const res = await client.json('POST', '/api/projects', { name, description: str(a, 'description') || undefined, appUrl: str(a, 'url') || undefined });
     saveConfig({ ...cfg, projectId: res.project.id });
     if (jsonMode()) return printJson(res);
     p(`Created project ${C.bold(res.project.name)} (${res.project.id}) and selected it.`);
@@ -830,7 +830,7 @@ ${C.bold('AUTH & CONTEXT')}
   drylaunch login --token dl_… [--url URL]          store an existing API token
   drylaunch whoami
   drylaunch status
-  drylaunch projects list | create <name> | use <id-or-name> | current
+  drylaunch projects list | create <name> [--url https://…] | use <id-or-name> | current
   Global flags: --server URL  --token TOKEN  --project ID  --json  --no-color   (env: DRYLAUNCH_URL, DRYLAUNCH_TOKEN)
   (ghost/security use --url for the TARGET url; --server selects the DryLaunch server.)
 

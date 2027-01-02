@@ -170,7 +170,18 @@ test('ghost users: chrome extension relay behaves like Playwright over HTTP long
     projectId, objective: 'Sign up for a new account', startUrl: 'http://127.0.0.1:8799/', allowedDomains: ['127.0.0.1'],
     maxSteps: 8, mode: 'heuristic', browserMode: 'extension', credentials: [{ email: 'tester@example.com', password: 'correct-horse-1' }],
   };
-  let r = await post('/api/ghost/runs', runBody);
+  // Ghost Users requires the project to have a website
+  const noWebsite = await post('/api/projects', { name: 'No Website App' });
+  assert.equal(noWebsite.status, 201);
+  let r = await post('/api/ghost/runs', { ...runBody, projectId: noWebsite.data.project.id });
+  assert.equal(r.status, 409);
+  assert.equal(r.data.error?.code, 'ghost_requires_website');
+  assert.match(r.data.error?.message ?? '', /needs a website|App URL/i);
+  r = await post('/api/browser/relay/sessions', { label: 'No site relay', projectId: noWebsite.data.project.id });
+  assert.equal(r.status, 409);
+  assert.equal(r.data.error?.code, 'ghost_requires_website');
+
+  r = await post('/api/ghost/runs', runBody);
   assert.equal(r.status, 409);
   assert.equal(r.data.error?.code, 'relay_offline');
   assert.match(r.data.error?.message ?? '', /Chrome extension relay|Playwright/i);

@@ -299,16 +299,18 @@ function SystemTab() {
 }
 
 export function SettingsPage() {
-  const { projectId } = useApp();
+  const { projectId, project } = useApp();
+  const ghostEnabled = Boolean(project?.appUrl);
+  const settingsTabs = ghostEnabled ? SETTINGS_TABS : SETTINGS_TABS.filter(t => t.id !== 'relay');
   const [params, setParams] = useSearchParams();
   const requested = params.get('tab') ?? 'tokens';
-  const tab = SETTINGS_TABS.some(t => t.id === requested) ? requested : 'tokens';
+  const tab = settingsTabs.some(t => t.id === requested) ? requested : 'tokens';
   const setTab = (id: string) => { const p = new URLSearchParams(params); if (id === 'tokens') p.delete('tab'); else p.set('tab', id); setParams(p, { replace: true }); };
 
   return (
     <>
       <PageHeader eyebrow="Configure" title="Settings" sub="API tokens, the zero-download Chrome browser relay, the job queue, audit trail and system status." />
-      <Tabs active={tab} onChange={setTab} tabs={SETTINGS_TABS} />
+      <Tabs active={tab} onChange={setTab} tabs={settingsTabs} />
       {tab === 'tokens' ? <TokensTab /> : null}
       {tab === 'relay' ? (
         <>

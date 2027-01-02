@@ -45,6 +45,8 @@ export function OverviewPage() {
   const aiConfigured = status?.ai?.configuredTasks?.length ?? 0;
   const relayOnline = status?.modules?.ghost?.relayOnline ?? 0;
   const playwright = status?.modules?.ghost?.playwrightInstalled;
+  const ghostEnabled = Boolean(project?.appUrl);
+  const moduleCards = ghostEnabled ? MODULE_CARDS : MODULE_CARDS.filter(m => m.id !== 'ghost');
 
   const makeUnified = async () => {
     if (!projectId) return;
@@ -91,12 +93,14 @@ export function OverviewPage() {
         <Stat label="Active jobs" value={(status?.queue?.running ?? 0) + (status?.queue?.queued ?? 0)} hint={`${status?.queue?.queued ?? 0} queued · ${status?.queue?.running ?? 0} running`} />
         <Stat label="Reports" value={reports.length} hint={reports[0] ? `Latest ${timeAgo(reports[0].createdAt)}` : 'No reports yet'} />
         <Stat label="AI routes" value={<>{aiConfigured}<span className="stat-of"> / {status?.ai?.tasks?.length ?? 11}</span></>} hint={aiConfigured === 0 ? 'Deterministic mode: no model configured' : 'Tasks routed to a provider'} tone={aiConfigured === 0 ? 'warn' : 'ok'} />
-        <Stat label="Chrome relays online" value={relayOnline} hint={relayOnline > 0 ? 'Zero-download browser backend ready' : playwright ? 'Playwright browser installed' : 'Pair the extension in Settings'} tone={relayOnline > 0 ? 'ok' : 'warn'} />
+        {ghostEnabled ? (
+          <Stat label="Chrome relays online" value={relayOnline} hint={relayOnline > 0 ? 'Zero-download browser backend ready' : playwright ? 'Playwright browser installed' : 'Pair the extension in Settings'} tone={relayOnline > 0 ? 'ok' : 'warn'} />
+        ) : null}
         <Stat label="Projects" value={projects.length} hint={`${(status?.findings ?? 0) as number} total · queue ${status?.queue?.queued ?? 0} waiting`} />
       </div>
 
-      <div className="module-grid">
-        {MODULE_CARDS.map(m => {
+      <div className={`module-grid ${moduleCards.length === 3 ? 'module-grid-3' : ''}`}>
+        {moduleCards.map(m => {
           const modCounts = project?.counts?.findings?.[m.id] ?? 0;
           const open = project?.counts?.openFindings?.[m.id] ?? 0;
           return (

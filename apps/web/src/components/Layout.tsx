@@ -55,7 +55,8 @@ function Brand() {
 interface CmdItem { id: string; label: string; hint?: string; icon: React.ReactNode; group: string; run: () => void }
 
 function CommandPalette({ open, onClose, onOpenChange }: { open: boolean; onClose: () => void; onOpenChange: (v: boolean) => void }) {
-  const { projects, projectId, setProjectId, toggleTheme, logout } = useApp();
+  const { projects, project, projectId, setProjectId, toggleTheme, logout } = useApp();
+  const ghostEnabled = Boolean(project?.appUrl);
   const navigate = useNavigate();
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
@@ -63,17 +64,20 @@ function CommandPalette({ open, onClose, onOpenChange }: { open: boolean; onClos
 
   const items = useMemo<CmdItem[]>(() => {
     const list: CmdItem[] = [];
-    for (const g of NAV_GROUPS) for (const it of g.items) list.push({ id: 'nav' + it.to, label: it.label, hint: g.label, icon: it.icon, group: 'Navigate', run: () => navigate(it.to) });
+    for (const g of NAV_GROUPS) for (const it of g.items) {
+      if (it.to === '/ghost' && !ghostEnabled) continue;
+      list.push({ id: 'nav' + it.to, label: it.label, hint: g.label, icon: it.icon, group: 'Navigate', run: () => navigate(it.to) });
+    }
     list.push(
       { id: 'act-theme', label: 'Toggle color theme', hint: 'Dark / light', icon: <Moon size={16} />, group: 'Actions', run: () => toggleTheme() },
       { id: 'act-project', label: 'Manage projects', hint: 'Create or edit a project', icon: <FolderKanban size={16} />, group: 'Actions', run: () => navigate('/projects') },
-      { id: 'act-relay', label: 'Pair a browser relay', hint: 'Ghost Users', icon: <Bot size={16} />, group: 'Actions', run: () => navigate('/ghost?tab=relay') },
+      ...(ghostEnabled ? [{ id: 'act-relay', label: 'Pair a browser relay', hint: 'Ghost Users', icon: <Bot size={16} />, group: 'Actions', run: () => navigate('/ghost?tab=relay') }] : []),
       { id: 'act-jobs', label: 'View job queue', hint: 'Settings', icon: <Activity size={16} />, group: 'Actions', run: () => navigate('/settings?tab=jobs') },
       { id: 'act-signout', label: 'Sign out', icon: <LogOut size={16} />, group: 'Actions', run: () => { void logout().then(() => navigate('/')); } },
     );
     for (const p of projects) list.push({ id: 'proj' + p.id, label: p.name, hint: p.id === projectId ? 'Current project' : 'Switch project', icon: <FolderKanban size={16} />, group: 'Projects', run: () => setProjectId(p.id) });
     return list;
-  }, [projects, projectId, setProjectId, navigate, toggleTheme, logout]);
+  }, [projects, project, projectId, setProjectId, navigate, toggleTheme, logout, ghostEnabled]);
 
   const q = query.trim().toLowerCase();
   const filtered = useMemo(() => (q ? items.filter(i => `${i.label} ${i.hint ?? ''}`.toLowerCase().includes(q)) : items), [items, q]);
@@ -144,6 +148,11 @@ function CommandPalette({ open, onClose, onOpenChange }: { open: boolean; onClos
 
 export function Layout() {
   const { user, logout, projects, projectId, setProjectId, project, theme, toggleTheme, sidebarCollapsed, setSidebarCollapsed } = useApp();
+  const ghostEnabled = Boolean(project?.appUrl);
+  const visibleNavGroups = useMemo(
+    () => NAV_GROUPS.map(g => ({ ...g, items: g.items.filter(it => it.to !== '/ghost' || ghostEnabled) })),
+    [ghostEnabled],
+  );
   const [mobileOpen, setMobileOpen] = useState(false);
   const [cmdOpen, setCmdOpen] = useState(false);
   const [pop, setPop] = useState<'notif' | 'user' | null>(null);
@@ -186,14 +195,16 @@ export function Layout() {
   const notifications = useMemo(() => {
     const list: { id: string; tone: 'ok' | 'warn' | 'info' | 'muted'; title: string; detail: string; go?: string; cta?: string }[] = [];
     if (running > 0) list.push({ id: 'jobs', tone: 'info', title: `${running} active job${running === 1 ? '' : 's'}`, detail: 'Work is running in the background queue.', go: '/settings?tab=jobs', cta: 'View queue' });
-    if (s && relayOnline === 0) list.push({ id: 'relay', tone: 'warn', title: 'No browser relay connected', detail: 'Pair the Chrome extension to run Ghost Users tests without a server-side browser.', go: '/ghost?tab=relay', cta: 'Pair relay' });
-    else if (relayOnline > 0) list.push({ id: 'relay', tone: 'ok', title: `${relayOnline} Chrome relay${relayOnline === 1 ? '' : 's'} online`, detail: 'Ghost Users can drive your browser right now.', go: '/ghost', cta: 'Open Ghost Users' });
+    if (ghostEnabled) {
+      if (s && relayOnline === 0) list.push({ id: 'relay', tone: 'warn', title: 'No browser relay connected', detail: 'Pair the Chrome extension to run Ghost Users tests without a server-side browser.', go: '/ghost?tab=relay', cta: 'Pair relay' });
+      else if (relayOnline > 0) list.push({ id: 'relay', tone: 'ok', title: `${relayOnline} Chrome relay${relayOnline === 1 ? '' : 's'} online`, detail: 'Ghost Users can drive your browser right now.', go: '/ghost', cta: 'Open Ghost Users' });
+    }
     if (s && providers === 0) list.push({ id: 'ai', tone: 'muted', title: 'No AI provider configured', detail: 'Deterministic review, security checks and simulations still run. Add a provider to unlock AI routes.', go: '/ai', cta: 'Connect a provider' });
     else if (s && unconfiguredAi > 0) list.push({ id: 'ai', tone: 'info', title: `${unconfiguredAi} AI task${unconfiguredAi === 1 ? '' : 's'} without a route`, detail: 'Tasks without a route fall back to deterministic behaviour.', go: '/ai', cta: 'Open AI Gateway' });
     if (projects.length === 0) list.push({ id: 'proj', tone: 'muted', title: 'No projects yet', detail: 'Create a project to start a review, browser test, security assessment or simulation.', go: '/projects', cta: 'Create a project' });
     else if (running === 0) list.push({ id: 'queue', tone: 'ok', title: 'Queue is idle', detail: 'No jobs are running or waiting.', go: '/settings?tab=jobs', cta: 'View queue' });
     return list;
-  }, [running, s, relayOnline, providers, unconfiguredAi, projects.length]);
+  }, [running, s, relayOnline, providers, unconfiguredAi, projects.length, ghostEnabled]);
 
   const alertCount = notifications.filter(n => n.tone === 'warn' || n.tone === 'info').length;
 
@@ -226,7 +237,7 @@ export function Layout() {
         </div>
 
         <nav className="nav" aria-label="Sections">
-          {NAV_GROUPS.map(g => (
+          {visibleNavGroups.map(g => (
             <div className="nav-group" key={g.label}>
               {!sidebarCollapsed ? <div className="nav-label">{g.label}</div> : <div className="nav-rule" aria-hidden="true" />}
               {g.items.map(it => {

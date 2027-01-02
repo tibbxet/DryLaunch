@@ -4,13 +4,13 @@ import { AlertTriangle, Bot, CheckCircle2, Chrome, Clock, ExternalLink, FileJson
 import { useApp, useLoad } from '../state';
 import { api } from '../lib/api';
 import { PageHeader } from '../components/Layout';
-import { Badge, Button, Card, ConfirmButton, ErrorBanner, InfoBanner, Modal, ProgressBar, Spinner, StatusBadge } from '../components/ui';
+import { Badge, Button, Card, ConfirmButton, EmptyState, ErrorBanner, InfoBanner, Modal, ProgressBar, Spinner, StatusBadge } from '../components/ui';
 import { fmtBytes, fmtDate, fmtDuration, isTerminal, statusTone, titleCase } from '../lib/format';
 
 export function GhostRunPage() {
   const { runId } = useParams<{ runId: string }>();
   const navigate = useNavigate();
-  const { toast } = useApp();
+  const { toast, project } = useApp();
   const { data, loading, error, reload } = useLoad<any>(() => api(`/api/ghost/runs/${runId}`), [runId], { pollMs: 1500 });
   const run = data?.run;
   const evidence: any[] = data?.evidence ?? [];
@@ -45,6 +45,18 @@ export function GhostRunPage() {
     finally { setJsonLoading(false); }
   };
 
+  if (project && !project.appUrl) {
+    return (
+      <>
+        <PageHeader back={{ to: '/projects', label: 'Projects' }} eyebrow="Engine" title="Ghost Users" />
+        <div className="card">
+          <EmptyState icon={<Bot size={26} />} title="Ghost Users needs a website"
+            text="This project has no website, so browser tests are off. Add an App URL in project settings to turn Ghost Users on."
+            action={<Button variant="primary" onClick={() => navigate('/projects')}>Open Projects</Button>} />
+        </div>
+      </>
+    );
+  }
   if (loading && !run) return <div className="panel-pad"><Spinner label="Loading run…" /></div>;
   if (error && !run) return <ErrorBanner error={error} onRetry={reload} />;
   if (!run) return null;

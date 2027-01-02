@@ -262,28 +262,41 @@ export function RelayTab({ projectId, onChanged }: { projectId: string; onChange
 }
 
 export function GhostPage() {
-  const { projectId, toast } = useApp();
+  const { projectId, project, toast } = useApp();
+  const ghostEnabled = Boolean(project?.appUrl);
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const tab = params.get('tab') || 'runs';
   const [runOpen, setRunOpen] = useState(false);
   const [personaModal, setPersonaModal] = useState<{ open: boolean; editing: any | null; initial?: any | null }>({ open: false, editing: null });
-  const { data: runsData, reload: reloadRuns, error: runsError } = useLoad<any>(() => api(`/api/ghost/runs?projectId=${projectId}`), [projectId], { pollMs: 4000, enabled: Boolean(projectId) });
-  const { data: personasData, reload: reloadPersonas } = useLoad<any>(() => api(`/api/ghost/personas?projectId=${projectId}`), [projectId], { enabled: Boolean(projectId) });
-  const { data: status, reload: reloadStatus } = useLoad<any>(() => api('/api/system/status'), [], { enabled: Boolean(projectId) });
+  const { data: runsData, reload: reloadRuns, error: runsError } = useLoad<any>(() => api(`/api/ghost/runs?projectId=${projectId}`), [projectId], { pollMs: 4000, enabled: Boolean(projectId) && ghostEnabled });
+  const { data: personasData, reload: reloadPersonas } = useLoad<any>(() => api(`/api/ghost/personas?projectId=${projectId}`), [projectId], { enabled: Boolean(projectId) && ghostEnabled });
+  const { data: status, reload: reloadStatus } = useLoad<any>(() => api('/api/system/status'), [], { enabled: Boolean(projectId) && ghostEnabled });
   const [relayTick, setRelayTick] = useState(0);
-  const { data: relayData, reload: reloadRelays } = useLoad<any>(() => api(`/api/browser/relay/sessions?projectId=${projectId}`), [projectId, relayTick], { enabled: Boolean(projectId) });
+  const { data: relayData, reload: reloadRelays } = useLoad<any>(() => api(`/api/browser/relay/sessions?projectId=${projectId}`), [projectId, relayTick], { enabled: Boolean(projectId) && ghostEnabled });
   const runs: any[] = runsData?.runs ?? [];
   const personas: any[] = personasData?.personas ?? [];
   const relays: any[] = relayData?.sessions ?? [];
   const online = relays.filter(r => r.online);
 
-  const { project } = useApp();
   const setTab = (id: string) => { const p = new URLSearchParams(params); if (id === 'runs') p.delete('tab'); else p.set('tab', id); setParams(p, { replace: true }); };
   const shiftRelays = () => { setRelayTick(t => t + 1); void reloadRelays(); void reloadStatus(); };
 
   const deletePersona = async (id: string) => { try { await api(`/api/ghost/personas/${id}`, { method: 'DELETE' }); toast('ok', 'Persona deleted.'); await reloadPersonas(); } catch (e: any) { toast('error', e?.message ?? 'Delete failed'); } };
   const deleteRun = async (id: string) => { try { await api(`/api/ghost/runs/${id}`, { method: 'DELETE' }); toast('ok', 'Run deleted.'); await reloadRuns(); } catch (e: any) { toast('error', e?.message ?? 'Delete failed'); } };
+
+  if (project && !project.appUrl) {
+    return (
+      <>
+        <PageHeader eyebrow="Engine" title="Ghost Users" sub="Browser tests run by personas in a fresh context. Use your own Chrome through the zero-download relay or server-side Playwright." />
+        <div className="card">
+          <EmptyState icon={<Bot size={26} />} title="Ghost Users needs a website"
+            text="This project has no website, so browser tests are off. Add an App URL in project settings to turn Ghost Users on."
+            action={<Button variant="primary" onClick={() => navigate('/projects')}>Open Projects</Button>} />
+        </div>
+      </>
+    );
+  }
 
   return (
     <>

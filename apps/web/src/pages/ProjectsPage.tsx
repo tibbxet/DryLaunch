@@ -10,7 +10,7 @@ import { fmtDate, moduleLabel } from '../lib/format';
 type ProjectSource = 'github' | 'local' | 'both';
 
 const EMPTY = {
-  name: '', description: '', appUrl: '', repoUrl: '', localRepoPath: '', techStack: [] as string[], environment: 'development',
+  name: '', description: '', hasWebsite: true, appUrl: '', repoUrl: '', localRepoPath: '', techStack: [] as string[], environment: 'development',
   targetAudience: '', deploymentInfo: '', documentation: '', source: 'github' as ProjectSource,
 };
 
@@ -35,13 +35,14 @@ export function ProjectsPage() {
   const openCreate = () => { setForm(EMPTY); setError(null); setModal({ open: true, editing: null }); };
   const openEdit = (p: any) => {
     setForm({
-      name: p.name ?? '', description: p.description ?? '', appUrl: p.appUrl ?? '', repoUrl: p.repoUrl ?? '', localRepoPath: p.localRepoPath ?? '',
+      name: p.name ?? '', description: p.description ?? '', hasWebsite: Boolean(p.appUrl), appUrl: p.appUrl ?? '', repoUrl: p.repoUrl ?? '', localRepoPath: p.localRepoPath ?? '',
       techStack: Array.isArray(p.techStack) ? p.techStack : [], environment: p.environment ?? 'development', targetAudience: p.targetAudience ?? '',
       deploymentInfo: p.deploymentInfo ?? '', documentation: p.documentation ?? '', source: sourceOf(p.repoUrl, p.localRepoPath),
     });
     setError(null); setModal({ open: true, editing: p.id });
   };
-  const set = (k: Exclude<keyof FormState, 'techStack' | 'source'>, v: string) => setForm(f => ({ ...f, [k]: v }));
+  const set = (k: Exclude<keyof FormState, 'techStack' | 'source' | 'hasWebsite'>, v: string) => setForm(f => ({ ...f, [k]: v }));
+  const setHasWebsite = (v: boolean) => setForm(f => ({ ...f, hasWebsite: v }));
   const setSource = (v: string) => setForm(f => ({ ...f, source: (v === 'local' || v === 'both' ? v : 'github') as ProjectSource }));
 
   const save = async (e: React.FormEvent) => {
@@ -55,7 +56,7 @@ export function ProjectsPage() {
     const body: any = {
       name: form.name.trim(), description: form.description, techStack: form.techStack,
       environment: form.environment, targetAudience: form.targetAudience, deploymentInfo: form.deploymentInfo, documentation: form.documentation,
-      appUrl: form.appUrl.trim() || null,
+      appUrl: form.hasWebsite ? (form.appUrl.trim() || null) : null,
       repoUrl: wantsGithub ? form.repoUrl.trim() : null,
       localRepoPath: wantsLocal ? form.localRepoPath.trim() : null,
     };
@@ -114,7 +115,7 @@ export function ProjectsPage() {
                   {p.techStack.length > 5 ? <Badge tone="muted">+{p.techStack.length - 5}</Badge> : null}
                 </div>
                 <div className="project-links">
-                  {p.appUrl ? <a href={p.appUrl} target="_blank" rel="noreferrer"><ExternalLink size={13} /> {p.appUrl.replace(/^https?:\/\//, '').slice(0, 42)}</a> : <span className="muted">No app URL</span>}
+                  {p.appUrl ? <a href={p.appUrl} target="_blank" rel="noreferrer"><ExternalLink size={13} /> {p.appUrl.replace(/^https?:\/\//, '').slice(0, 42)}</a> : <span className="muted">No website · Ghost Users off</span>}
                   {p.repoUrl ? <a href={p.repoUrl} target="_blank" rel="noreferrer"><ExternalLink size={13} /> {p.repoUrl.replace(/^https?:\/\/(www\.)?github\.com\//, '').slice(0, 42)}</a> : null}
                   {p.localRepoPath ? <span className="muted mono" title={p.localRepoPath}>{p.localRepoPath}</span> : null}
                 </div>
@@ -124,7 +125,7 @@ export function ProjectsPage() {
                   <div><span className="pstat-n">{p.counts?.activeJobs ?? 0}</span><span className="pstat-l">active jobs</span></div>
                 </div>
                 <div className="project-modules">
-                  {['review', 'ghost', 'security', 'community'].map(m => (
+                  {['review', 'ghost', 'security', 'community'].filter(m => m !== 'ghost' || p.appUrl).map(m => (
                     <span key={m} className="pmod">{moduleLabel(m)} <b>{p.counts?.findings?.[m] ?? 0}</b></span>
                   ))}
                 </div>
@@ -148,8 +149,18 @@ export function ProjectsPage() {
           {error ? <div className="banner banner-error span-2">{error}</div> : null}
           <Field label="Project name" required className="span-2"><Input value={form.name} onChange={e => set('name', e.target.value)} placeholder="Acme Checkout" autoFocus /></Field>
           <Field label="Description" className="span-2"><TextArea rows={2} value={form.description} onChange={e => set('description', e.target.value)} placeholder="What are you launching and for whom?" /></Field>
-          <Field label="App URL" hint="Used by Ghost Users and Security as the default target."><Input value={form.appUrl} onChange={e => set('appUrl', e.target.value)} placeholder="https://staging.acme.com" /></Field>
-          <Field label="Environment">
+          <div className="field span-2" role="group" aria-labelledby="has-website-label">
+            <span className="field-label" id="has-website-label">Does this project have a website?</span>
+            <div className="seg" role="radiogroup" aria-labelledby="has-website-label">
+              <button type="button" role="radio" aria-checked={form.hasWebsite} className={`seg-btn ${form.hasWebsite ? 'active' : ''}`} onClick={() => setHasWebsite(true)}>Yes</button>
+              <button type="button" role="radio" aria-checked={!form.hasWebsite} className={`seg-btn ${!form.hasWebsite ? 'active' : ''}`} onClick={() => setHasWebsite(false)}>No</button>
+            </div>
+            <span className="field-hint">{form.hasWebsite ? 'The App URL is the default target for Ghost Users and Security.' : 'No App URL needed. Ghost Users stays off for this project until you add a website.'}</span>
+          </div>
+          {form.hasWebsite ? (
+            <Field label="App URL" hint="Used by Ghost Users and Security as the default target."><Input value={form.appUrl} onChange={e => set('appUrl', e.target.value)} placeholder="https://staging.acme.com" /></Field>
+          ) : null}
+          <Field label="Environment" className={form.hasWebsite ? '' : 'span-2'}>
             <Select value={form.environment} onChange={e => set('environment', e.target.value)}>
               <option value="development">development</option><option value="test">test</option><option value="staging">staging</option><option value="production">production</option>
             </Select>

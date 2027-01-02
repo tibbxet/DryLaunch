@@ -37,7 +37,7 @@ Most commands need a project. Create or select one:
 
 ```bash
 drylaunch projects list
-drylaunch projects create "Acme App" --description "Marketing site"
+drylaunch projects create "Acme App" --description "Marketing site" --url https://staging.example.com
 drylaunch projects use "Acme App"
 drylaunch projects current
 ```
@@ -68,6 +68,7 @@ drylaunch ghost status <runId>
 drylaunch ghost list
 drylaunch ghost cancel <runId>
 ```
+- The project must have an App URL (website) before Ghost Users accepts runs. If it has none, ask the user to add one in Projects; do not retry blindly.
 - `--browser auto` prefers a paired Chrome extension relay, then Playwright.
 - Chrome relay must be paired by the user in the dashboard: **Settings → Browser Relay → Create pairing code**, then connect the DryLaunch Relay extension.
 - If the run fails asking for a relay or Chromium, tell the user to pair the extension or run `npx playwright install chromium`, and only then retry. Do not fabricate results.

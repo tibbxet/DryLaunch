@@ -54,6 +54,7 @@ export function listGhostRuns(projectId?: string) {
 export function createGhostRun(input: GhostRunInput): { run: any; job: any } {
   const project = get<any>('SELECT * FROM projects WHERE id=?', input.projectId);
   if (!project) throw Object.assign(new Error('Project not found'), { statusCode: 404 });
+  if (!project.app_url) throw Object.assign(new Error('Ghost Users needs a website. Add an App URL in project settings to enable browser tests.'), { statusCode: 409, code: 'ghost_requires_website' });
   let start: URL;
   try { start = new URL(input.startUrl); } catch { throw Object.assign(new Error('startUrl must be a valid http(s) URL'), { statusCode: 400 }); }
   if (!['http:', 'https:'].includes(start.protocol)) throw Object.assign(new Error('Only http and https targets are supported'), { statusCode: 400 });

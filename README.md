@@ -63,7 +63,7 @@ npm start              # serves API + web dashboard on http://localhost:8787
 
 Open http://localhost:8787 and create the owner account (email, name, password). Then:
 
-1. **Create a project** in **Projects** (name, app URL and optional repo URL).
+1. **Create a project** in **Projects** (name, optional repo URL, and tell it whether the project has a website; adding an app URL enables Ghost Users).
 2. Pick a module from the sidebar:
    - **Review**: paste a diff or upload files, or connect a GitHub repo.
    - **Ghost Users**: choose a persona, give a start URL and an objective, run a browser test.
@@ -173,7 +173,7 @@ Build once (`npm run build`). Use `npm run cli -- <args>` from the repo, `node a
 npm run cli -- login --server http://localhost:8787 --email you@example.com --password '...'
 
 drylaunch status
-drylaunch projects create "Acme App"
+drylaunch projects create "Acme App" --url https://staging.example.com
 drylaunch review --diff ./change.patch --json
 drylaunch ask --diff ./change.patch --question "What security issues does this introduce?"
 drylaunch ghost run --url https://staging.example.com --objective "Sign up and upload a file" --browser extension

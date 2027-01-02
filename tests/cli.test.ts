@@ -64,7 +64,7 @@ test('CLI: login, projects, review, community, findings, skill and up', async ()
   assert.equal(r.code, 0, r.stderr);
   assert.equal(JSON.parse(r.stdout).status.queue.running, 0);
 
-  r = await cli(['projects', 'create', 'CLI Project', '--description', 'Created by CLI test', '--json']);
+  r = await cli(['projects', 'create', 'CLI Project', '--description', 'Created by CLI test', '--url', 'https://example.com/', '--json']);
   assert.equal(r.code, 0, r.stderr);
   const projectId = JSON.parse(r.stdout).project.id;
   assert.ok(projectId);
@@ -140,6 +140,13 @@ test('CLI: login, projects, review, community, findings, skill and up', async ()
   r = await cli(['ghost', 'run', '--url', 'https://example.com/', '--objective', 'Check homepage', '--browser', 'extension']);
   assert.notEqual(r.code, 0);
   assert.match(r.stderr, /Chrome extension relay|relay_offline/i);
+
+  // ghost runs are rejected when the project has no website
+  r = await cli(['projects', 'create', 'No Website', '--json']);
+  assert.equal(r.code, 0, r.stderr);
+  r = await cli(['ghost', 'run', '--url', 'https://example.com/', '--objective', 'Check homepage']);
+  assert.notEqual(r.code, 0);
+  assert.match(r.stderr, /ghost_requires_website|needs a website/i);
 
   // Agent interface: skill.md via the CLI and `up` detecting a running server
   r = await cli(['skill', '--path']);

@@ -157,7 +157,10 @@ export function registerGhostRoutes(app: FastifyInstance): void {
   // -------------------------------------------------------------------------
   app.post('/api/browser/relay/sessions', async (request, reply) => {
     const b = z.object({ label: z.string().trim().max(80).optional(), projectId: z.string().nullable().optional() }).parse(request.body ?? {});
-    if (b.projectId) requireProjectRow(b.projectId);
+    if (b.projectId) {
+      const projectRow = requireProjectRow(b.projectId);
+      if (!projectRow.app_url) throw httpError('Ghost Users needs a website. Add an App URL in project settings to enable browser tests.', 409, 'ghost_requires_website');
+    }
     let result: any;
     try { result = createRelaySession(request.user!.id, { label: b.label, projectId: b.projectId ?? null }); }
     catch (e: any) { throw httpError(String(e?.message ?? e), e?.statusCode ?? 400, e?.code ?? 'relay_error'); }
