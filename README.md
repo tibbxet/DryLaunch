@@ -1,8 +1,8 @@
 # DryLaunch
 
-<video src="DryLaunch_Launch_Film.mp4" autoplay loop muted playsinline controls width="100%"></video>
+![DryLaunch launch film](docs/launch-film.gif)
 
-[Watch the launch film (MP4, 39 MB)](DryLaunch_Launch_Film.mp4)
+[Full-resolution launch film (MP4, 39 MB)](DryLaunch_Launch_Film.mp4)
 
 **Open-source, self-hostable AI engineering platform that answers one question: is this product ready to launch?**
 
