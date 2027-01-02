@@ -14,6 +14,7 @@ export interface TestServer {
 export async function startTestServer(): Promise<TestServer> {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'drylaunch-test-'));
   process.env.DRYLAUNCH_DATA_DIR = dataDir;
+  process.env.DRYLAUNCH_ROLE = 'all';
   process.env.DRYLAUNCH_LOG = '0';
   process.env.DRYLAUNCH_SECRET = 'test-secret-for-drylaunch-suite';
   process.env.DRYLAUNCH_CONCURRENCY = '2';

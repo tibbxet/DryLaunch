@@ -1,5 +1,7 @@
 # DryLaunch
 
+**Website: [drylaunch.zenu.workers.dev](https://drylaunch.zenu.workers.dev/)**
+
 ![DryLaunch launch film](docs/launch-film.webp)
 
 [Full-resolution launch film (MP4, 39 MB)](DryLaunch_Launch_Film.mp4)
@@ -27,26 +29,25 @@ No AI provider is required. Every engine has an honest deterministic baseline an
 - **Four engines** — Review, Ghost Users, Security and Community are implemented end to end and wired into the dashboard and CLI.
 - **Dashboard** — React + Vite SPA covering every module, wizards, evidence viewers, persona explorer, timeline replay and report exports.
 - **CLI** — `drylaunch` with `up`/`open`/`skill`, login, review, ask, ghost, security (risky scans pause at `awaiting_approval`, exit code 2), community, findings and reports.
-- **Zero-download Chrome extension relay** — MV3 "DryLaunch Relay" extension drives your own Chrome over `chrome.debugger`; no Chromium download on the server.
+- **Zero-download Chrome extension relay** — MV3 "DryLaunch Relay" extension drives your own Chrome over `chrome.debugger`; no Chromium download on the server. Verified end to end in real Chrome and covered by the mock-extension protocol tests; see [docs/EXTENSION.md](docs/EXTENSION.md).
 - **AI-agent interface** — the `drylaunch` CLI plus a public `skill.md` (served at `/skill.md`) that teaches agents to start DryLaunch, authenticate and run all four engines safely. No MCP server or OAuth flow to expose.
+- **GitHub Action** — [`action.yml`](action.yml) with a dependency-free Node runner (`action/index.mjs`) reviews a pull request diff or files through a DryLaunch server, writes a job summary, posts/updates one PR comment, exposes outputs and can fail the check on a severity threshold.
+- **Separate worker process** — run the API with `DRYLAUNCH_ROLE=api` and a dedicated worker (`npm run worker`) against the same SQLite data directory; the default single-process mode still runs both. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+- **Documentation** — README, architecture, API contract, CLI, extension, deployment, security, contributing and roadmap guides.
 - **Packaging & CI** — Dockerfile, docker-compose, GitHub Actions CI workflow, Apache-2.0 license.
-- **Tests** — `npm run typecheck`, `npm test` (21 unit/integration/CLI tests, ~13 s) and `npm run test:e2e` (production smoke over a built server, UI and CLI) pass per the takeover report. See [docs/PROJECT_TAKEOVER_REPORT.md](docs/PROJECT_TAKEOVER_REPORT.md).
+- **Tests** — `npm run typecheck`, `npm test` (23 unit/integration/CLI/worker/Action tests) and `npm run test:e2e` (production smoke over a built server, UI and CLI) pass. See [docs/PROJECT_TAKEOVER_REPORT.md](docs/PROJECT_TAKEOVER_REPORT.md).
 
 ### Not done yet
 
-- **GitHub Action** — no `action.yml` yet; the Review engine cannot be dropped into another repo's workflow as an action.
-- **Missing docs** — `docs/EXTENSION.md`, `docs/DEPLOYMENT.md` and the security/contributing docs referenced by the layout are not written yet.
-- **Separate worker process** — jobs run in-process in the API server; the worker entrypoint described in `ARCHITECTURE.md` does not exist.
-- **Real-browser verification** — the extension relay is tested against a mock extension; the real extension still needs a manual pass in Chrome. Server-side Playwright needs a Chromium binary and is an optional fallback.
-- **Live integrations** — GitHub App/webhooks and third-party AI providers are tested with mocks or unconfigured providers, never against live services.
-- **Docker image build** — not exercised by the automated tests.
+- **Live integrations** — GitHub App/webhooks and third-party AI providers are tested with mocks or unconfigured providers, never against live services; the GitHub Action is tested against the in-process server and a mock GitHub comments API, not yet from a GitHub-hosted runner in this repository's CI.
+- **Multi-worker scaling** — one worker process per database; there is no distributed lock or external queue broker yet (single API + one worker is supported).
 - **Accessibility / browser testing of the UI** — not yet covered.
+- **Docker image build** — built and health-checked in CI, but not part of the local `npm test` suite.
 
 ### Future plans
 
-- Ship a **GitHub Action** for pull-request review.
-- Write the remaining docs: extension, deployment, security and contributing guides.
-- **Live end-to-end verification**: real Chrome extension run, live GitHub App install, live AI provider smoke tests, Docker build check.
+- **Live end-to-end verification**: live GitHub App install, live AI provider smoke tests, GitHub-hosted Action run.
+- **Multi-worker and queue scaling**.
 - **UI accessibility and real-browser testing**.
 
 ---
@@ -108,7 +109,7 @@ The container serves the API and built UI on port 8787 and stores SQLite, eviden
 
 ### The zero-download Chrome extension relay
 
-Ghost Users can test your product through your own Chrome, with no Chromium or Playwright download on the server:
+Ghost Users can test your product through your own Chrome, with no Chromium or Playwright download on the server. The extension has been verified in real Chrome by pairing it and running a Ghost Users run through the relay; full details are in [docs/EXTENSION.md](docs/EXTENSION.md).
 
 1. Open `chrome://extensions`, enable **Developer mode**, choose **Load unpacked** and select `apps/extension`.
 2. In DryLaunch open **Settings → Browser Relay** and click **Create pairing code**.
@@ -189,6 +190,35 @@ Risky security scans pause at `awaiting_approval` and exit with code 2 (also wit
 
 ---
 
+## GitHub Action
+
+The repository is also a GitHub Action. It sends the pull request diff (or whole files) to a DryLaunch server, waits for the review run, writes a job summary, posts or updates one PR comment and can fail the check on a severity threshold:
+
+```yaml
+name: DryLaunch Review
+on: pull_request
+permissions:
+  contents: read
+  pull-requests: write
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: tibbxet/DryLaunch@main
+        with:
+          server-url: https://drylaunch.example.com   # any DryLaunch server reachable from the runner
+          api-token: ${{ secrets.DRYLAUNCH_API_TOKEN }} # DryLaunch API token (Settings → API tokens)
+          project: prj_...                            # project ID or exact name
+          fail-on: high                               # critical | high | medium | low | none
+```
+
+Inputs: `server-url`, `api-token`, `project`, `command` (`review|describe|improve|ask`), `question`, `diff-file`, `base-ref`, `files`, `strictness`, `fail-on`, `post-comment`, `pr-number`, `github-token`, `timeout-seconds`. Outputs: `run-id`, `status`, `findings`, `highest-severity`, `failed`. See [`action.yml`](action.yml) for descriptions and [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for server reachability and token notes.
+
+---
+
 ## AI providers
 
 Configure providers and per-task routes in the UI (**AI Gateway** page) or via `POST /api/ai/providers` and `PUT /api/ai/routes`. Supported provider kinds: `openai`, `openai_compatible` (for example vLLM, LM Studio, LiteLLM), `anthropic`, `gemini`, `ollama`. Keys are encrypted at rest with a key derived from `DRYLAUNCH_SECRET` and are never returned by the API.
@@ -208,10 +238,24 @@ All settings are environment variables (see [.env.example](.env.example)):
 | `DRYLAUNCH_DATA_DIR` | `<repo>/data` | SQLite DB, evidence, uploads and videos. |
 | `DRYLAUNCH_SECURE_COOKIES` | `0` | Set to `1` when serving over HTTPS. |
 | `DRYLAUNCH_TRUST_PROXY` | `0` | Trust `X-Forwarded-*` for client IPs behind a reverse proxy. |
-| `DRYLAUNCH_CONCURRENCY` | `3` | Concurrent background jobs. |
+| `DRYLAUNCH_CONCURRENCY` | `3` | Concurrent background jobs per runner (in-process or worker). |
+| `DRYLAUNCH_ROLE` | `all` | `all` (API + jobs), `api` (HTTP only) or `worker` (jobs only). |
+| `DRYLAUNCH_WORKER_POLL_MS` | `1000` | Worker queue poll interval in milliseconds. |
 | `DRYLAUNCH_CHROMIUM_PATH` | none | Chromium executable for optional Playwright fallback. |
 | `DRYLAUNCH_LOG` | `1` | Set to `0` to disable request logs. |
 | `DRYLAUNCH_CONFIG` (CLI) | `~/.config/drylaunch/config.json` | CLI config file (mode 600). |
+
+### Separate worker process
+
+By default one process serves the API and runs jobs. To split them, run the API with `DRYLAUNCH_ROLE=api` and a separate worker against the same data directory:
+
+```bash
+DRYLAUNCH_ROLE=api DRYLAUNCH_DATA_DIR=/var/lib/drylaunch DRYLAUNCH_SECRET=... npm start
+DRYLAUNCH_DATA_DIR=/var/lib/drylaunch DRYLAUNCH_SECRET=... npm run worker
+# or: npm run start:api  +  npm run worker
+```
+
+The worker polls the shared SQLite queue, recovers interrupted jobs on startup and executes all engine job types. Run one worker per database; see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for Docker, systemd and backup guidance.
 
 ---
 
@@ -224,7 +268,7 @@ npm run build          # web + CLI production builds
 npm run test:e2e       # production smoke: separate server process with built UI and built CLI binary
 ```
 
-The suite covers scope enforcement below the network layer, review analyzers, seeded population determinism at 1,000 people, controller limits, the 30-minute deadline fields, the extension relay protocol via a mock extension, security approvals/positives/redaction, community replay/compare/reports, findings/retest, unified reports, public `/skill.md` serving and 404s for removed MCP/OAuth routes, error shapes, the CLI (including exit code 2 on approval pause) and the built artifacts.
+The suite covers scope enforcement below the network layer, review analyzers, seeded population determinism at 1,000 people, controller limits, the 30-minute deadline fields, the extension relay protocol via a mock extension, security approvals/positives/redaction, community replay/compare/reports, findings/retest, unified reports, public `/skill.md` serving and 404s for removed MCP/OAuth routes, error shapes, the CLI (including exit code 2 on approval pause), the split API/worker topology (`DRYLAUNCH_ROLE=api` + worker process), the GitHub Action against a mock GitHub comments API, and the built artifacts.
 
 ---
 
@@ -236,8 +280,9 @@ apps/web         React + Vite dashboard
 apps/cli         drylaunch CLI (no runtime dependencies, tsc build)
 apps/extension   MV3 "DryLaunch Relay" Chrome extension (zero-download browser backend)
 packages/shared  Shared contracts
-docs/            Architecture, API contract, CLI, roadmap, takeover report
-tests/           Unit, integration, CLI and production smoke tests
+action.yml       GitHub Action metadata; action/index.mjs is the dependency-free runner
+docs/            Architecture, API contract, CLI, deployment, extension, security, contributing, roadmap, takeover report
+tests/           Unit, integration, CLI, worker, Action and production smoke tests
 ```
 
 More documentation:
@@ -245,6 +290,10 @@ More documentation:
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) describes the server, engines, data model and job system.
 - [docs/API_CONTRACT.md](docs/API_CONTRACT.md) documents the REST endpoints.
 - [docs/CLI.md](docs/CLI.md) is the full CLI reference.
+- [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) covers deployment, Docker, the split API + worker mode, HTTPS and backups.
+- [docs/EXTENSION.md](docs/EXTENSION.md) covers the Chrome extension relay: pairing, permissions, security and troubleshooting.
+- [docs/SECURITY.md](docs/SECURITY.md) explains how to report vulnerabilities and the security model.
+- [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md) covers local setup, conventions and pull requests.
 - [skill.md](skill.md) is the agent skill the CLI serves at `/skill.md`.
 - [docs/ROADMAP.md](docs/ROADMAP.md) lists planned work.
 
@@ -252,10 +301,11 @@ More documentation:
 
 ## Honest limitations
 
-- **Chrome extension**: the relay protocol and Ghost Users flow are tested end to end with a mock extension; the real MV3 extension in `apps/extension` requires a manual check in Chrome.
+- **Chrome extension**: Chrome/Chromium only (MV3 + `chrome.debugger`). The real unpacked extension has been verified in Chrome and the relay protocol is covered by a mock extension; other Chromium forks are untested.
 - **Playwright**: not installed by default. Runs fail with an actionable message when neither a relay nor Chromium is available.
 - **AI providers**: tested against unconfigured or unreachable providers and deterministic fallbacks; no live third-party provider is called in the test suite.
-- **GitHub**: connection, webhook verification, PR fetch and review posting are implemented and tested with mocks; a live GitHub App installation is not exercised by the tests.
+- **GitHub**: connection, webhook verification, PR fetch and review posting are implemented and tested with mocks; the GitHub Action is tested locally with a mock comments API. A live GitHub App installation and a GitHub-hosted Action run are not exercised by the tests.
+- **Workers**: the split API/worker mode supports one worker per SQLite database; jobs are not distributed across multiple workers.
 - **Community** is a model-driven simulation of synthetic personas. It is directional input, not a survey of real customers, and every report says so.
 - **Security** checks are bounded and conservative and are not a replacement for a full penetration test. Only test systems you are authorized to test.
 

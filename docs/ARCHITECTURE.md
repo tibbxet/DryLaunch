@@ -6,24 +6,26 @@ DryLaunch is an open-source, self-hostable AI engineering platform with four ind
 ## Guiding constraints
 - Provider-independent AI gateway: OpenAI-compatible, Anthropic, Gemini and Ollama endpoints. No provider is mandatory.
 - Real evidence only: findings must be backed by static analysis, browser observations, scoped HTTP exchanges or simulation events. Unknowns and untested areas are reported explicitly.
-- Modular monolith: one deployable Node.js application with explicit engine boundaries, shared SQLite storage and a persistent job queue. A separate worker entrypoint can run background jobs.
+- Modular monolith: one deployable Node.js application with explicit engine boundaries, shared SQLite storage and a persistent job queue. It can run as a single process (`DRYLAUNCH_ROLE=all`) or split into an HTTP-only API (`DRYLAUNCH_ROLE=api`) and a separate worker process (`apps/server/src/worker.ts`, `npm run worker`) that drains the same queue.
 - Local-first: SQLite database, content-addressed evidence files under the data directory, Playwright-managed Chromium, and a CLI + `skill.md` agent interface.
 - Safe by default: Security enforces target scope below the AI layer, requires explicit authorization and approvals for risky probes, and supports immediate cancellation.
 
 ## Repository layout
-- `apps/server` — Fastify REST API, auth, job runner, AI gateway, engine implementations and the built web dashboard.
+- `apps/server` — Fastify REST API (`index.ts`), auth, job queue + runner (`jobs.ts`), worker entrypoint (`worker.ts`), AI gateway, engine implementations and the built web dashboard.
 - `apps/web` — React + Vite single-page dashboard with a shared design system.
 - `apps/cli` — `drylaunch` command-line client and AI-agent interface (`up`, `open`, `skill`, review, ghost, security, community, findings, reports).
+- `apps/extension` — MV3 "DryLaunch Relay" Chrome extension (zero-download browser backend).
 - `packages/shared` — shared TypeScript contracts and constants.
-- `docs` — architecture, API, CLI, roadmap and deployment documentation.
-- `docker/` and `Dockerfile` — container deployment.
-- `tests` — integration and unit tests.
+- `action.yml` and `action/index.mjs` — GitHub Action that reviews pull requests through a DryLaunch server.
+- `docs` — architecture, API, CLI, extension, deployment, security, contributing and roadmap documentation.
+- `Dockerfile` and `docker-compose.yml` — container deployment.
+- `tests` — unit, integration, CLI, worker, Action and production smoke tests.
 
 ## Shared platform
 - **Projects** own runs, findings, reports, evidence and settings. Every resource is scoped by `project_id`.
 - **Findings** share severity, confidence, status, evidence references, explanation, remediation and module-specific `details`. Correlation keys link related findings without merging unrelated ones.
 - **Evidence** is stored as files with metadata; secrets are redacted before persistence.
-- **Jobs** are persisted, queued, cancellable, timeout-aware and recovered after restart. Progress and logs are appended as events.
+- **Jobs** are persisted, queued, cancellable, timeout-aware and recovered after restart. Progress and logs are appended as events. `DRYLAUNCH_ROLE=api` disables in-process scheduling so a separate worker process polls the shared SQLite queue; the default `all` role executes jobs in the API process. One worker per database is supported.
 - **Reports** are persisted JSON + Markdown/HTML exports and can aggregate findings across modules.
 
 ## Engine boundaries

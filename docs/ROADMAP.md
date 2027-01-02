@@ -1,5 +1,7 @@
 # DryLaunch Implementation Roadmap
 
+> **Status:** phases 1–7 are implemented. Review includes the GitHub Action (`action.yml` + `action/index.mjs`); Ghost Users includes the verified Chrome extension relay; the separate worker process (`DRYLAUNCH_ROLE=api` + `npm run worker`) and the extension, deployment, security and contributing docs are in place. Remaining ideas are tracked under “Not done yet” and “Future plans” in the README.
+
 ## Phase 1 — Investigation
 Workspace is empty. Environment: Node 26, npm 11, Python 3, Docker, graphify. No existing code to preserve.
 

@@ -15,6 +15,8 @@
     "dev:web": "npm run dev -w @drylaunch/web",
     "build": "npm run build -w @drylaunch/web && npm run build -w @drylaunch/cli",
     "start": "npm run start -w @drylaunch/server",
+    "start:api": "DRYLAUNCH_ROLE=api npm run start -w @drylaunch/server",
+    "worker": "npm run worker -w @drylaunch/server",
     "typecheck": "npm run typecheck -w @drylaunch/shared && npm run typecheck -w @drylaunch/server && npm run typecheck -w @drylaunch/web && npm run typecheck -w @drylaunch/cli",
     "test": "node --import tsx --test tests/*.test.ts",
     "test:e2e": "node --import tsx tests/smoke.ts",

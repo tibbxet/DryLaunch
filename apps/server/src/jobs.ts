@@ -22,6 +22,10 @@ emitter.setMaxListeners(100);
 let active = 0;
 let polling = false;
 let shuttingDown = false;
+// DRYLAUNCH_ROLE=api runs the HTTP server without executing jobs; a separate worker process
+// (`npm run worker`) or the default single process (`all`) drains the shared queue.
+let runnerEnabled = process.env.DRYLAUNCH_ROLE !== 'api';
+let pollTimer: NodeJS.Timeout | null = null;
 
 export function jobEvents() { return emitter; }
 
@@ -54,7 +58,7 @@ export function enqueueJob(input: { projectId?: string | null; module: ModuleId;
     timeout_ms: input.timeoutMs ?? 600000, max_attempts: input.maxAttempts ?? 1,
   });
   appendEvent(jobId, 'info', 'queued', `Job queued: ${input.type}`);
-  queueMicrotask(() => schedule());
+  if (runnerEnabled) queueMicrotask(() => schedule());
   return jobRowToDTO(get('SELECT * FROM jobs WHERE id=?', jobId));
 }
 
@@ -146,8 +150,10 @@ async function execute(jobId: string): Promise<void> {
   }
 }
 
+export function isRunnerEnabled(): boolean { return runnerEnabled; }
+
 export function schedule(): void {
-  if (shuttingDown) return;
+  if (!runnerEnabled || shuttingDown) return;
   while (active < config.workerConcurrency) {
     const next = get<any>("SELECT id FROM jobs WHERE status='queued' ORDER BY created_at ASC LIMIT 1");
     if (!next) break;
@@ -158,6 +164,7 @@ export function schedule(): void {
 }
 
 export function recoverJobs(): void {
+  if (!runnerEnabled) return;
   const stale = all<any>("SELECT id FROM jobs WHERE status='running'");
   for (const j of stale) {
     run('UPDATE jobs SET status=?, finished_at=?, error=?, message=? WHERE id=?', 'interrupted', now(), 'Server restarted while job was running. Start a new run to retry.', 'Interrupted by restart', j.id);
@@ -169,7 +176,18 @@ export function recoverJobs(): void {
 
 export function shutdownJobs(): void {
   shuttingDown = true;
+  if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
   for (const [jobId, ctrl] of controllers) { ctrl.abort(new Error('Server shutting down')); controllers.delete(jobId); }
+}
+
+/** Start the out-of-process worker loop: recover stale jobs, then poll the shared queue on an interval. */
+export function startWorkerLoop(intervalMs = Math.max(100, Number(process.env.DRYLAUNCH_WORKER_POLL_MS || 1000))): void {
+  if (!runnerEnabled) return;
+  if (pollTimer) return;
+  recoverJobs();
+  pollTimer = setInterval(() => {
+    try { schedule(); } catch (e) { console.error('[worker] schedule failed:', e); }
+  }, intervalMs);
 }
 
 export function listJobEvents(jobId: string, after = 0) {

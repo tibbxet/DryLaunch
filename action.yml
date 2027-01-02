@@ -1,0 +1,77 @@
+name: DryLaunch Review
+description: Review a pull request diff with a DryLaunch server, summarize findings and optionally fail the job on high-severity issues.
+author: DryLaunch
+branding:
+  icon: shield
+  color: purple
+
+inputs:
+  server-url:
+    description: Base URL of a running DryLaunch server (for example https://drylaunch.example.com or http://localhost:8787).
+    required: true
+  api-token:
+    description: DryLaunch API token (create one in Settings -> API tokens). Pass it from a repository secret.
+    required: true
+  project:
+    description: DryLaunch project ID (prj_...) or project name to attach the review to.
+    required: true
+  command:
+    description: Review command to run (review, describe, improve or ask).
+    required: false
+    default: review
+  question:
+    description: Question for the ask command (required when command is ask).
+    required: false
+    default: ''
+  diff-file:
+    description: Path to a unified diff file. When empty, the action generates a diff with git against base-ref (or the last commit).
+    required: false
+    default: ''
+  base-ref:
+    description: Git ref to diff against (three-dot diff against HEAD). Defaults to origin/$GITHUB_BASE_REF on pull_request events.
+    required: false
+    default: ''
+  files:
+    description: Newline-separated file paths to review as whole files instead of a diff.
+    required: false
+    default: ''
+  strictness:
+    description: Review strictness (lenient, balanced or strict).
+    required: false
+    default: balanced
+  fail-on:
+    description: Fail the action when a finding has this severity or higher (critical, high, medium, low or none).
+    required: false
+    default: none
+  post-comment:
+    description: Post or update a summary comment on the pull request (requires pull_request event and github-token).
+    required: false
+    default: 'true'
+  pr-number:
+    description: Pull request number to comment on. Detected automatically from the event when empty.
+    required: false
+    default: ''
+  github-token:
+    description: GitHub token used to post the pull request comment.
+    required: false
+    default: ${{ github.token }}
+  timeout-seconds:
+    description: Maximum time to wait for the DryLaunch review to finish.
+    required: false
+    default: '600'
+
+outputs:
+  run-id:
+    description: DryLaunch review run ID.
+  status:
+    description: Final review run status (completed, failed, cancelled, timed_out or interrupted).
+  findings:
+    description: Number of findings recorded by the review.
+  highest-severity:
+    description: Highest finding severity (critical, high, medium, low, info or none).
+  failed:
+    description: 'true when the run failed or fail-on was triggered.'
+
+runs:
+  using: node20
+  main: action/index.mjs
