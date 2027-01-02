@@ -1,6 +1,6 @@
 # DryLaunch
 
-![DryLaunch launch film](docs/launch-film.gif)
+![DryLaunch launch film](docs/launch-film.webp)
 
 [Full-resolution launch film (MP4, 39 MB)](DryLaunch_Launch_Film.mp4)
 
